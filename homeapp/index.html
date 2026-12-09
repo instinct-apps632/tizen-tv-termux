@@ -11,6 +11,7 @@
   <div id="scrim" aria-hidden="true"></div>
 
   <header id="topbar">
+    <nav id="bar" aria-label="סרגל עליון"></nav>
     <div id="clock-block">
       <div id="clock">--:--</div>
       <div id="date"></div>
@@ -19,8 +20,24 @@
   </header>
 
   <main id="stage">
-    <div id="focus-name" role="status"></div>
-    <nav id="dock" aria-label="האפליקציות שלי"></nav>
+    <section id="view-home">
+      <div id="focus-name" role="status"></div>
+      <nav id="dock" aria-label="אפליקציות אחרונות"></nav>
+    </section>
+
+    <section id="view-apps" hidden>
+      <div id="apps-title" class="view-title">כל האפליקציות</div>
+      <div id="grid" aria-label="כל האפליקציות"></div>
+    </section>
+
+    <section id="view-search" hidden>
+      <div class="view-title">חיפוש אפליקציה</div>
+      <div id="search-box">
+        <div id="search-text" aria-label="מה שכתבת"></div>
+      </div>
+      <div id="kbd" aria-label="מקלדת"></div>
+      <div id="search-results" aria-label="תוצאות"></div>
+    </section>
   </main>
 
   <div id="announcer" class="visually-hidden" aria-live="polite"></div>
