@@ -32,6 +32,7 @@ class TestBuildHomeWgt(unittest.TestCase):
             self.assertIn("js/config.js", names)
             self.assertIn("js/app.js", names)
             self.assertIn("css/style.css", names)
+            self.assertIn("service/watch.js", names)
             self.assertIn("icon.png", names)
             self.assertEqual(zf.read("wallpaper.jpg"), open(self.photo, "rb").read())
             cfg = zf.read("js/config.js").decode("utf-8")
@@ -49,6 +50,14 @@ class TestBuildHomeWgt(unittest.TestCase):
         privs = [p.get("name") for p in root.findall("t:privilege", ns)]
         self.assertIn("http://tizen.org/privilege/application.launch", privs)
         self.assertIn("http://tizen.org/privilege/application.info", privs)
+        self.assertIn("http://tizen.org/privilege/internet", privs)
+        service = root.find("t:service", ns)
+        self.assertIsNotNone(service)
+        self.assertEqual(service.get("id"), "InstHome01.HomeWatch")
+        content = service.find("t:content", ns)
+        self.assertEqual(content.get("src"), "service/watch.js")
+        setting = root.find("t:setting", ns)
+        self.assertEqual(setting.get("background-support"), "enable")
 
     def test_empty_name_is_allowed(self):
         homeapp.build_home_wgt(self.photo, "", self.dest)
