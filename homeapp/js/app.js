@@ -1,18 +1,35 @@
-/* מסך הבית שלי - home screen logic.
- * Reads installed apps from the Tizen registry, shows them in an accessible
- * D-pad dock over the personal wallpaper. No network, no tracking. */
+/* מסך הבית שלי - מסך בית בסגנון Smart Hub של Tizen 9.
+ * שורת אפליקציות, מסך כל האפליקציות, חיפוש, וסרגל עליון עם קיצורים.
+ * מנגנון החזרה: שירות רקע (service/watch.js) + מעקב מקומי, בלי root,
+ * בלי שינוי מערכת. הסרה של האפליקציה מחזירה את הטלוויזיה למצבה הקודם. */
 (function () {
   "use strict";
 
   var CFG = window.HOME_CONFIG || { name: "", wallpaper: "wallpaper.jpg" };
   var HAS_TIZEN = typeof window.tizen !== "undefined" && !!window.tizen.application;
+  var APP_ID = "InstHome01.Home";
+  var HELPER_ID = "InstHome01.HomeWatch";
+  var HELPER_URL = "http://127.0.0.1:8131/";
+
   var RECENCY_KEY = "home.recency";
+  var ORDER_KEY = "home.order";
+  var HIDDEN_KEY = "home.hidden";
+
+  var ALL_TILE = "__all__";
+  var HIDDEN_TILE = "__hidden__";
 
   var WEEKDAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
   var MONTHS = ["בינואר", "בפברואר", "במרץ", "באפריל", "במאי", "ביוני",
                 "ביולי", "באוגוסט", "בספטמבר", "באוקטובר", "בנובמבר", "בדצמבר"];
 
-  /* Demo data for a desktop browser preview (no Tizen runtime there). */
+  /* מזהים של מסכי מערכת; נבדקים מול מה שבאמת מותקן בטלוויזיה. */
+  var SETTINGS_IDS = ["org.tizen.menu", "com.samsung.tv.setting", "com.samsung.tv.settings",
+                      "org.tizen.settings", "com.samsung.tv.quicksettings"];
+  var SOURCE_IDS = ["org.tizen.tv-viewer", "com.samsung.tv.source", "com.samsung.tv.sources"];
+  var SAMSUNG_HOME_IDS = ["com.samsung.tv.coba.newhome", "com.samsung.tv.home",
+                          "com.samsung.tv.homescreen", "org.tizen.homescreen",
+                          "com.samsung.tv.smarthub"];
+
   var BRAND_COLORS = {
     youtube: "#FF0033", netflix: "#B20710", "prime video": "#00A8E1",
     "apple tv": "#2b2b30", spotify: "#1DB954", xbox: "#107C10",
@@ -32,14 +49,71 @@
     { id: "demo.free", name: "FreeTV" }
   ];
 
-  var apps = [];
-  var focus = 0;
+  var BAR_ITEMS = [
+    { key: "tab-home", label: "בית", tab: true },
+    { key: "tab-apps", label: "אפליקציות", tab: true },
+    { key: "search", label: "חיפוש" },
+    { key: "settings", label: "הגדרות" },
+    { key: "source", label: "מקורות" },
+    { key: "samsung", label: "Smart Hub של סמסונג" }
+  ];
+
+  var KBD_ROWS = [
+    "1234567890".split(""),
+    "qwertyuiop".split(""),
+    "asdfghjkl".split(""),
+    "zxcvbnm".split(""),
+    "אבגדהוזחטיכך".split(""),
+    "למנסעפצקרשתףץ".split(""),
+    [
+      { label: "רווח", insert: " " },
+      { label: "מחיקה", action: "backspace" },
+      { label: "ניקוי", action: "clear" }
+    ]
+  ];
+
+  /* ---------- state ---------- */
+  var apps = [];            /* כל האפליקציות הגלויות (בלי מוסתרות) */
+  var installedIds = {};    /* כל מה שמותקן, כולל מערכת */
+  var view = "home";        /* home | apps | search */
+  var zone = "main";        /* bar | main */
+  var barIndex = 0;
+  var dockIds = [];         /* סדר השורה הראשית */
+  var dockIndex = 0;
+  var gridIndex = 0;
+  var kbdRow = 0, kbdCol = 0;
+  var searchText = "";
+  var searchZone = "kbd";   /* kbd | results */
+  var resultIndex = 0;
+  var moving = false;       /* מצב הזזה בשורה הראשית */
+  var movingSnapshot = null;
+  var launching = false;
+  var pressTimer = null;
+  var longFired = false;
+  var prevView = "home";
 
   function $(id) { return document.getElementById(id); }
+  function announce(text) {
+    $("announcer").textContent = text;
+    $("focus-name").textContent = text;
+  }
 
-  /* ---------- clock, date, greeting ---------- */
+  /* ---------- storage ---------- */
+  function loadList(key) {
+    try { return JSON.parse(localStorage.getItem(key) || "[]"); } catch (e) { return []; }
+  }
+  function saveList(key, list) {
+    try { localStorage.setItem(key, JSON.stringify(list)); } catch (e) {}
+  }
+  function rememberLaunched(id) {
+    var r = loadList(RECENCY_KEY).filter(function (x) { return x !== id; });
+    r.unshift(id);
+    saveList(RECENCY_KEY, r.slice(0, 50));
+  }
+  function hiddenIds() { return loadList(HIDDEN_KEY); }
+
+  /* ---------- clock, greeting ---------- */
   function pad(n) { return n < 10 ? "0" + n : "" + n; }
-
   function tickClock() {
     var d = new Date();
     $("clock").textContent = pad(d.getHours()) + ":" + pad(d.getMinutes());
@@ -51,76 +125,44 @@
     $("greeting").textContent = CFG.name ? part + ", " + CFG.name : part;
   }
 
-  /* ---------- wallpaper ---------- */
   function loadWallpaper() {
     var img = new Image();
     img.onload = function () { $("wall").style.backgroundImage = "url('" + CFG.wallpaper + "')"; };
-    img.onerror = function () { /* keep the dark default background */ };
+    img.onerror = function () {};
     img.src = CFG.wallpaper;
   }
 
-  /* ---------- apps ---------- */
-  function loadRecency() {
-    try { return JSON.parse(localStorage.getItem(RECENCY_KEY) || "[]"); }
-    catch (e) { return []; }
-  }
-  function rememberLaunched(id) {
-    var r = loadRecency().filter(function (x) { return x !== id; });
-    r.unshift(id);
-    try { localStorage.setItem(RECENCY_KEY, JSON.stringify(r.slice(0, 50))); } catch (e) {}
+  /* ---------- apps data ---------- */
+  function appById(id) {
+    for (var i = 0; i < apps.length; i++) if (apps[i].id === id) return apps[i];
+    return null;
   }
 
-  function sortApps(list) {
-    var rec = loadRecency();
-    return list.slice().sort(function (a, b) {
-      var ra = rec.indexOf(a.id), rb = rec.indexOf(b.id);
-      if (ra !== -1 || rb !== -1) {
-        return (ra === -1 ? 999 : ra) - (rb === -1 ? 999 : rb);
-      }
-      return String(a.name).localeCompare(String(b.name), "he");
+  function computeDock() {
+    var installed = {};
+    apps.forEach(function (a) { installed[a.id] = true; });
+    var order = loadList(ORDER_KEY).filter(function (id) { return installed[id]; });
+    var recency = loadList(RECENCY_KEY).filter(function (id) {
+      return installed[id] && order.indexOf(id) === -1;
     });
+    dockIds = order.concat(recency).slice(0, 14);
+    dockIds.push(ALL_TILE);
   }
 
-  function hueFor(name) {
-    var h = 0;
-    for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
-    return h;
-  }
-
-  function fileUrl(path) { return /^file:\/\//i.test(path) ? path : "file://" + path; }
-
-  function buildTile(app, index) {
-    var tile = document.createElement("div");
-    tile.className = "tile enter";
-    tile.style.animationDelay = (index * 45) + "ms";
-    tile.setAttribute("role", "button");
-    tile.setAttribute("tabindex", index === focus ? "0" : "-1");
-    tile.setAttribute("aria-label", app.name + ". לחץ אנטר לפתיחה");
-    tile.dataset.appId = app.id;
-
-    if (app.iconPath) {
-      var img = document.createElement("img");
-      img.alt = "";
-      img.onerror = function () {
-        tile.removeChild(img);
-        tile.appendChild(makeMonogram(app));
-      };
-      img.src = fileUrl(app.iconPath);
-      tile.appendChild(img);
-    } else {
-      tile.appendChild(makeMonogram(app));
-    }
-    return tile;
-  }
-
+  /* ---------- tiles ---------- */
   function brandColor(name) {
     var key = String(name || "").toLowerCase();
     for (var k in BRAND_COLORS) if (key.indexOf(k) !== -1) return BRAND_COLORS[k];
     return null;
   }
+  function hueFor(name) {
+    var h = 0;
+    for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
+    return h;
+  }
+  function fileUrl(path) { return /^file:\/\//i.test(path) ? path : "file://" + path; }
 
-  function makeMonogram(app) {
-    var name = app.name || "?";
+  function makeMonogram(name) {
     var wrap = document.createElement("div");
     wrap.className = "monogram";
     var brand = brandColor(name);
@@ -133,7 +175,7 @@
     }
     var letter = document.createElement("div");
     letter.className = "monogram-letter";
-    letter.textContent = name.trim().charAt(0).toUpperCase() || "?";
+    letter.textContent = String(name || "?").trim().charAt(0).toUpperCase() || "?";
     wrap.appendChild(letter);
     var label = document.createElement("div");
     label.className = "monogram-name";
@@ -142,94 +184,623 @@
     return wrap;
   }
 
-  function renderDock() {
+  function buildTile(app, animate, index) {
+    var tile = document.createElement("div");
+    tile.className = "tile" + (animate ? " enter" : "");
+    if (animate) tile.style.animationDelay = Math.min(index, 10) * 40 + "ms";
+    tile.setAttribute("role", "button");
+    tile.setAttribute("aria-label", app.name);
+    tile.dataset.appId = app.id;
+    if (app.iconPath) {
+      var img = document.createElement("img");
+      img.alt = "";
+      img.onerror = function () {
+        if (img.parentNode) tile.removeChild(img);
+        tile.appendChild(makeMonogram(app.name));
+      };
+      img.src = fileUrl(app.iconPath);
+      tile.appendChild(img);
+    } else {
+      tile.appendChild(makeMonogram(app.name));
+    }
+    return tile;
+  }
+
+  function specialTile(id, label) {
+    return buildTile({ id: id, name: label, iconPath: "" }, false, 0);
+  }
+
+  /* ---------- render: bar ---------- */
+  function renderBar() {
+    var bar = $("bar");
+    bar.innerHTML = "";
+    BAR_ITEMS.forEach(function (item, i) {
+      var el = document.createElement("div");
+      el.className = "bar-item" + (item.tab ? " tab" : "");
+      if (item.key === "tab-home" && view === "home") el.className += " active";
+      if (item.key === "tab-apps" && view === "apps") el.className += " active";
+      el.textContent = item.label;
+      el.setAttribute("role", "button");
+      el.dataset.index = i;
+      bar.appendChild(el);
+    });
+    paintBarFocus();
+  }
+
+  function paintBarFocus() {
+    var items = $("bar").children;
+    for (var i = 0; i < items.length; i++) {
+      items[i].classList.toggle("focused", zone === "bar" && i === barIndex);
+    }
+  }
+
+  /* ---------- render: dock ---------- */
+  function renderDock(animate) {
     var dock = $("dock");
     dock.innerHTML = "";
-    apps.forEach(function (app, i) { dock.appendChild(buildTile(app, i)); });
-    applyFocus();
+    dockIds.forEach(function (id, i) {
+      var el;
+      if (id === ALL_TILE) {
+        el = specialTile(ALL_TILE, "כל האפליקציות");
+      } else {
+        var app = appById(id);
+        if (!app) return;
+        el = buildTile(app, animate, i);
+      }
+      if (moving && i === dockIndex) el.classList.add("moving");
+      dock.appendChild(el);
+    });
+    paintDockFocus();
   }
 
-  function applyFocus() {
+  function paintDockFocus() {
     var tiles = $("dock").children;
     for (var i = 0; i < tiles.length; i++) {
-      tiles[i].classList.toggle("focused", i === focus);
-      tiles[i].setAttribute("tabindex", i === focus ? "0" : "-1");
+      tiles[i].classList.toggle("focused", view === "home" && zone === "main" && i === dockIndex);
     }
-    var app = apps[focus];
-    if (app) {
-      $("focus-name").textContent = app.name;
-      $("announcer").textContent =
-        app.name + ", " + (focus + 1) + " מתוך " + apps.length;
-      var t = tiles[focus];
-      if (t && t.scrollIntoView) t.scrollIntoView({ inline: "center", block: "nearest" });
+    var t = tiles[dockIndex];
+    if (t && t.scrollIntoView && zone === "main" && view === "home") {
+      t.scrollIntoView({ inline: "center", block: "nearest" });
     }
   }
 
-  function moveFocus(delta) {
-    if (!apps.length) return;
-    focus = (focus + delta + apps.length) % apps.length;
-    applyFocus();
+  /* ---------- render: grid ---------- */
+  function renderGrid() {
+    var grid = $("grid");
+    grid.innerHTML = "";
+    var hidden = hiddenIds();
+    apps.forEach(function (app, i) {
+      grid.appendChild(buildTile(app, i < 12, i));
+    });
+    if (hidden.length) grid.appendChild(specialTile(HIDDEN_TILE, "אפליקציות מוסתרות"));
+    paintGridFocus();
   }
 
-  function launchFocused() {
-    var app = apps[focus];
-    if (!app) return;
-    rememberLaunched(app.id);
-    if (HAS_TIZEN) {
+  function paintGridFocus() {
+    var tiles = $("grid").children;
+    for (var i = 0; i < tiles.length; i++) {
+      tiles[i].classList.toggle("focused", view === "apps" && zone === "main" && i === gridIndex);
+    }
+    var t = tiles[gridIndex];
+    if (t && t.scrollIntoView && view === "apps" && zone === "main") {
+      t.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+
+  /* ---------- render: search ---------- */
+  function renderKbd() {
+    var kbd = $("kbd");
+    kbd.innerHTML = "";
+    KBD_ROWS.forEach(function (row) {
+      row.forEach(function (k) {
+        var el = document.createElement("div");
+        el.className = "key";
+        el.textContent = typeof k === "string" ? k : k.label;
+        kbd.appendChild(el);
+      });
+    });
+    paintKbdFocus();
+  }
+
+  function paintKbdFocus() {
+    var keys = $("kbd").children;
+    var flat = kbdFlatIndex();
+    for (var i = 0; i < keys.length; i++) {
+      keys[i].classList.toggle("focused", view === "search" && searchZone === "kbd" && i === flat);
+    }
+  }
+
+  function kbdFlatIndex() {
+    var n = 0;
+    for (var r = 0; r < kbdRow; r++) n += KBD_ROWS[r].length;
+    return n + kbdCol;
+  }
+
+  function searchMatches() {
+    if (!searchText) return [];
+    var q = searchText.toLowerCase();
+    return apps.filter(function (a) {
+      return String(a.name).toLowerCase().indexOf(q) !== -1;
+    }).slice(0, 12);
+  }
+
+  function renderSearch() {
+    $("search-text").textContent = searchText || "כתוב שם של אפליקציה";
+    var results = searchMatches();
+    var box = $("search-results");
+    box.innerHTML = "";
+    results.forEach(function (app, i) {
+      box.appendChild(buildTile(app, false, i));
+    });
+    if (resultIndex >= results.length) resultIndex = Math.max(0, results.length - 1);
+    var tiles = box.children;
+    for (var i = 0; i < tiles.length; i++) {
+      tiles[i].classList.toggle("focused", view === "search" && searchZone === "results" && i === resultIndex);
+    }
+    paintKbdFocus();
+  }
+
+  /* ---------- views ---------- */
+  function showView(name) {
+    view = name;
+    $("view-home").hidden = name !== "home";
+    $("view-apps").hidden = name !== "apps";
+    $("view-search").hidden = name !== "search";
+    renderBar();
+    if (name === "home") { computeDock(); renderDock(false); }
+    if (name === "apps") { renderGrid(); }
+    if (name === "search") { renderSearch(); }
+  }
+
+  /* ---------- focus movement (RTL: שמאלה = קדימה ברשימה) ---------- */
+  function moveInRow(count, index, deltaVisual) {
+    /* deltaVisual: -1 שמאלה, +1 ימינה. ב-RTL שמאלה = אינדקס גדל. */
+    var next = index + (deltaVisual < 0 ? 1 : -1);
+    if (next < 0) next = count - 1;
+    if (next >= count) next = 0;
+    return next;
+  }
+
+  /* מעבר שורה אנכי לפי מיקום אמיתי על המסך (עובד לכל רוחב שורה) */
+  function moveVertical(container, index, dir) {
+    var tiles = container.children;
+    if (!tiles.length || !tiles[index]) return index;
+    var cur = tiles[index];
+    var wantTop = cur.offsetTop + dir * (cur.offsetHeight * 1.4);
+    var best = -1, bestDist = -1;
+    for (var i = 0; i < tiles.length; i++) {
+      var t = tiles[i];
+      if (dir < 0 && t.offsetTop >= cur.offsetTop - 2) continue;
+      if (dir > 0 && t.offsetTop <= cur.offsetTop + 2) continue;
+      var d = Math.abs(t.offsetLeft - cur.offsetLeft) + Math.abs(t.offsetTop - wantTop) * 0.001;
+      if (best === -1 || d < bestDist) { best = i; bestDist = d; }
+    }
+    return best === -1 ? index : best;
+  }
+
+  /* ---------- comeback machinery (Skylight-style, no root) ---------- */
+  function helperGet(path, done) {
+    if (!HAS_TIZEN) { done(null); return; }
+    var finished = false;
+    function finish(text) { if (!finished) { finished = true; done(text); } }
+    try {
+      var xhr = new XMLHttpRequest();
+      xhr.open("GET", HELPER_URL + path, true);
+      xhr.timeout = 1500;
+      xhr.onload = function () { finish(xhr.status === 200 ? xhr.responseText : null); };
+      xhr.onerror = xhr.ontimeout = xhr.onabort = function () { finish(null); };
+      xhr.send();
+    } catch (e) { finish(null); }
+  }
+
+  function tellHelper(data, onDone, onFailed) {
+    if (!HAS_TIZEN) { if (onFailed) onFailed(); return; }
+    var query = [];
+    for (var key in data) query.push(key + "=" + encodeURIComponent(String(data[key])));
+    helperGet(data.cmd + "?" + query.join("&"), function () {});
+    try {
+      var items = [];
+      for (var k in data) items.push(new tizen.ApplicationControlData(k, [String(data[k])]));
+      var control = new tizen.ApplicationControl(
+        "http://tizen.org/appcontrol/operation/service", null, null, null, items);
+      tizen.application.launchAppControl(control, HELPER_ID,
+        onDone || function () {}, onFailed || function () {});
+    } catch (e) { if (onFailed) onFailed(e); }
+  }
+
+  function shownIds() {
+    return apps.map(function (a) { return a.id; });
+  }
+
+  function askHelper(appId) {
+    tellHelper({ cmd: "watch", app: appId, shown: shownIds().join(",") });
+  }
+
+  /* מעקב מקומי: אם השירות לא זמין, העמוד עצמו בודק שהאפליקציה שנפתחה עדיין חיה */
+  var pageWatch = null;
+  function startPageWatch(appId) {
+    stopPageWatch();
+    if (!HAS_TIZEN) return;
+    var stops = 0;
+    pageWatch = setInterval(function () {
+      helperGet("state?app=" + encodeURIComponent(appId), function () {});
       try {
-        window.tizen.application.launch(app.id, function () {}, function () {
-          $("announcer").textContent = "לא הצלחתי לפתוח את " + app.name;
-        });
+        tizen.application.getAppsContext(function (contexts) {
+          var alive = contexts.some(function (c) { return c.appId === appId; });
+          if (alive) { stops = 0; return; }
+          if (++stops >= 2) {
+            stopPageWatch();
+            bringSelfBack("האפליקציה נסגרה");
+          }
+        }, function () {});
       } catch (e) {}
-    } else {
-      $("focus-name").textContent = app.name + " (תצוגה מקדימה)";
-    }
+    }, 1000);
+  }
+  function stopPageWatch() {
+    if (pageWatch) { clearInterval(pageWatch); pageWatch = null; }
   }
 
-  /* ---------- keys ---------- */
-  function onKey(ev) {
+  function bringSelfBack(reason) {
+    if (!HAS_TIZEN) return;
+    try {
+      tizen.application.launch(APP_ID, function () {}, function () {});
+    } catch (e) {}
+  }
+
+  /* פתיחת אפליקציה כחלק מהקבוצה שלנו, כדי שסגירה שלה תחזיר לכאן */
+  function launchInGroup(id, onLaunched, onFailed) {
+    function plain() {
+      try { tizen.application.launch(id, onLaunched, onFailed); }
+      catch (e) { onFailed(); }
+    }
+    try {
+      var control = new tizen.ApplicationControl(
+        "http://tizen.org/appcontrol/operation/default", null, null, null, [], "GROUP");
+      tizen.application.launchAppControl(control, id, onLaunched, function () { plain(); });
+    } catch (e) { plain(); }
+  }
+
+  function openApp(id) {
+    var app = appById(id);
+    if (!HAS_TIZEN) {
+      announce((app ? app.name : id) + " - תצוגה מקדימה בלבד");
+      return;
+    }
+    launching = true;
+    rememberLaunched(id);
+    launchInGroup(id, function () {
+      askHelper(id);
+      startPageWatch(id);
+      setTimeout(function () {
+        if (!document.hidden) { launching = false; }
+      }, 6000);
+    }, function () {
+      launching = false;
+      announce("לא הצלחתי לפתוח את " + (app ? app.name : id));
+    });
+  }
+
+  /* ניסיון פתיחה לפי רשימת מועמדים (הגדרות, מקורות) */
+  function tryLaunchCandidates(ids, failMsg, done) {
+    if (!HAS_TIZEN) { announce("תצוגה מקדימה בלבד"); return; }
+    var i = 0;
+    function attempt() {
+      if (i >= ids.length) { announce(failMsg); if (done) done(false); return; }
+      var id = ids[i++];
+      try {
+        tizen.application.launch(id, function () { if (done) done(true); }, function () { attempt(); });
+      } catch (e) { attempt(); }
+    }
+    /* מעדיפים מזהה שבאמת מותקן, אם יודעים */
+    var known = ids.filter(function (id) { return installedIds[id]; });
+    ids = known.length ? known : ids;
+    attempt();
+  }
+
+  function openSamsungHome() {
+    tellHelper({ cmd: "pause", seconds: 180 });
+    announce("מעבר למסך של סמסונג ל-3 דקות. אם לא נפתח, לחץ על כפתור הבית בשלט.");
+    tryLaunchCandidates(SAMSUNG_HOME_IDS, "לחץ על כפתור הבית בשלט כדי לפתוח את מסך סמסונג.");
+  }
+
+  /* ---------- actions on bar items ---------- */
+  function activateBar(item) {
+    if (item.key === "tab-home") { showView("home"); zone = "main"; announceDock(); }
+    else if (item.key === "tab-apps") { showView("apps"); zone = "main"; announceGrid(); }
+    else if (item.key === "search") { prevView = view; showView("search"); zone = "main"; searchZone = "kbd"; }
+    else if (item.key === "settings") {
+      tryLaunchCandidates(SETTINGS_IDS, "לא נמצאה אפליקציית הגדרות שאפשר לפתוח מכאן.");
+    }
+    else if (item.key === "source") {
+      tryLaunchCandidates(SOURCE_IDS, "מעבר מקורות לא זמין מאפליקציה צדדית. השתמש בכפתור המקורות בשלט.");
+    }
+    else if (item.key === "samsung") { openSamsungHome(); }
+  }
+
+  /* ---------- announcements ---------- */
+  function dockName(id) {
+    if (id === ALL_TILE) return "כל האפליקציות";
+    var app = appById(id);
+    return app ? app.name : id;
+  }
+  function announceDock() {
+    if (!dockIds.length) return;
+    announce(dockName(dockIds[dockIndex]) + ", " + (dockIndex + 1) + " מתוך " + dockIds.length);
+  }
+  function announceGrid() {
+    var total = apps.length + (hiddenIds().length ? 1 : 0);
+    var name = gridIndex < apps.length ? apps[gridIndex].name : "אפליקציות מוסתרות";
+    announce(name + ", " + (gridIndex + 1) + " מתוך " + total);
+  }
+
+  /* ---------- hide / move ---------- */
+  function hideFocusedGridApp() {
+    if (gridIndex >= apps.length) {
+      var hidden = hiddenIds();
+      saveList(HIDDEN_KEY, []);
+      loadAppsInto(apps, true);
+      announce("שוחזרו " + hidden.length + " אפליקציות מוסתרות");
+      renderGrid();
+      return;
+    }
+    var app = apps[gridIndex];
+    var hidden = hiddenIds();
+    hidden.push(app.id);
+    saveList(HIDDEN_KEY, hidden);
+    announce(app.name + " הוסתרה. לשחזור: האריח 'אפליקציות מוסתרות' בסוף הרשימה.");
+    loadAppsInto(apps, true);
+    if (gridIndex >= apps.length) gridIndex = Math.max(0, apps.length - 1);
+    renderGrid();
+  }
+
+  function startMove() {
+    if (dockIds[dockIndex] === ALL_TILE) return;
+    moving = true;
+    movingSnapshot = dockIds.slice();
+    announce("מצב הזזה של " + dockName(dockIds[dockIndex]) +
+      ". חצים להזזה, אנטר לאישור, חזרה לביטול.");
+    renderDock(false);
+  }
+  function moveTile(deltaVisual) {
+    var swapWith = dockIndex + (deltaVisual < 0 ? 1 : -1);
+    if (swapWith < 0 || swapWith >= dockIds.length - 1) return; /* לא מזיזים מעבר ל'כל האפליקציות' */
+    var tmp = dockIds[dockIndex];
+    dockIds[dockIndex] = dockIds[swapWith];
+    dockIds[swapWith] = tmp;
+    dockIndex = swapWith;
+    renderDock(false);
+  }
+  function finishMove(save) {
+    if (!save) dockIds = movingSnapshot;
+    else saveList(ORDER_KEY, dockIds.filter(function (id) { return id !== ALL_TILE; }));
+    moving = false;
+    movingSnapshot = null;
+    renderDock(false);
+    announceDock();
+  }
+
+  /* ---------- key handling ---------- */
+  function onKeyDown(ev) {
     var k = ev.keyCode;
-    if (k === 37) { moveFocus(-1); ev.preventDefault(); }       /* Left  */
-    else if (k === 39) { moveFocus(1); ev.preventDefault(); }   /* Right */
-    else if (k === 13) { launchFocused(); ev.preventDefault(); }/* Enter */
-    else if (k === 10009 || k === 27) {                         /* Back  */
-      if (HAS_TIZEN) {
-        try { window.tizen.application.getCurrentApplication().exit(); } catch (e) {}
+    if (k === 13 && ev.repeat) { ev.preventDefault(); return; }
+    if (k === 13) {
+      longFired = false;
+      pressTimer = setTimeout(function () {
+        longFired = true;
+        pressTimer = null;
+        onLongPress();
+      }, 550);
+      ev.preventDefault();
+      return;
+    }
+    handleKey(k, ev);
+  }
+
+  function onKeyUp(ev) {
+    if (ev.keyCode !== 13) return;
+    if (pressTimer) {
+      clearTimeout(pressTimer);
+      pressTimer = null;
+      onShortPress();
+    }
+    ev.preventDefault();
+  }
+
+  function onLongPress() {
+    if (view === "home" && zone === "main") startMove();
+    else if (view === "apps" && zone === "main") hideFocusedGridApp();
+  }
+
+  function onShortPress() {
+    if (longFired) { longFired = false; return; }
+    if (moving) { finishMove(true); return; }
+    if (zone === "bar") { activateBar(BAR_ITEMS[barIndex]); return; }
+    if (view === "home") {
+      var id = dockIds[dockIndex];
+      if (id === ALL_TILE) { showView("apps"); announceGrid(); }
+      else openApp(id);
+    } else if (view === "apps") {
+      if (gridIndex < apps.length) openApp(apps[gridIndex].id);
+      else hideFocusedGridApp();
+    } else if (view === "search") {
+      if (searchZone === "kbd") {
+        var keyDef = KBD_ROWS[kbdRow][kbdCol];
+        if (typeof keyDef === "string") searchText += keyDef;
+        else if (keyDef.action === "backspace") searchText = searchText.slice(0, -1);
+        else if (keyDef.action === "clear") searchText = "";
+        else if (keyDef.insert) searchText += keyDef.insert;
+        renderSearch();
+      } else {
+        var results = searchMatches();
+        if (results[resultIndex]) openApp(results[resultIndex].id);
       }
     }
   }
 
-  /* ---------- installed apps from the TV ---------- */
+  function handleKey(k, ev) {
+    var LEFT = 37, RIGHT = 39, UP = 38, DOWN = 40, BACK1 = 10009, BACK2 = 27;
+
+    if (moving) {
+      if (k === LEFT) moveTile(-1);
+      else if (k === RIGHT) moveTile(1);
+      else if (k === BACK1 || k === BACK2) finishMove(false);
+      ev.preventDefault();
+      return;
+    }
+
+    if (k === UP) {
+      if (zone === "main") {
+        if (view === "search" && searchZone === "results") {
+          searchZone = "kbd"; renderSearch();
+        } else if (view === "search" && searchZone === "kbd" && kbdRow > 0) {
+          kbdRow--; kbdCol = Math.min(kbdCol, KBD_ROWS[kbdRow].length - 1); paintKbdFocus();
+        } else if (view === "apps" && gridIndex >= 0) {
+          var up = moveVertical($("grid"), gridIndex, -1);
+          if (up === gridIndex) { zone = "bar"; renderBar(); }
+          else { gridIndex = up; paintGridFocus(); announceGrid(); }
+        } else {
+          zone = "bar"; renderBar();
+        }
+      }
+      ev.preventDefault();
+      return;
+    }
+    if (k === DOWN) {
+      if (zone === "bar") {
+        zone = "main";
+        renderBar();
+        if (view === "home") { paintDockFocus(); announceDock(); }
+        else if (view === "apps") { paintGridFocus(); announceGrid(); }
+        else renderSearch();
+      } else if (view === "apps") {
+        var down = moveVertical($("grid"), gridIndex, 1);
+        if (down !== gridIndex) { gridIndex = down; paintGridFocus(); announceGrid(); }
+      } else if (view === "search") {
+        if (searchZone === "kbd" && kbdRow < KBD_ROWS.length - 1) {
+          kbdRow++; kbdCol = Math.min(kbdCol, KBD_ROWS[kbdRow].length - 1); paintKbdFocus();
+        } else if (searchZone === "kbd" && searchMatches().length) {
+          searchZone = "results"; renderSearch();
+          announce("תוצאות: " + searchMatches().length);
+        }
+      }
+      ev.preventDefault();
+      return;
+    }
+    if (k === LEFT || k === RIGHT) {
+      var delta = k === LEFT ? -1 : 1;
+      if (zone === "bar") {
+        barIndex = moveInRow(BAR_ITEMS.length, barIndex, delta);
+        paintBarFocus();
+        announce(BAR_ITEMS[barIndex].label);
+      } else if (view === "home") {
+        dockIndex = moveInRow(dockIds.length, dockIndex, delta);
+        paintDockFocus(); announceDock();
+      } else if (view === "apps") {
+        var total = apps.length + (hiddenIds().length ? 1 : 0);
+        gridIndex = moveInRow(total, gridIndex, delta);
+        paintGridFocus(); announceGrid();
+      } else if (view === "search") {
+        if (searchZone === "kbd") {
+          var len = KBD_ROWS[kbdRow].length;
+          var next = kbdCol + (delta < 0 ? 1 : -1);
+          if (next < 0) next = len - 1;
+          if (next >= len) next = 0;
+          kbdCol = next; paintKbdFocus();
+        } else {
+          var results = searchMatches();
+          if (results.length) {
+            resultIndex = moveInRow(results.length, resultIndex, delta);
+            renderSearch();
+          }
+        }
+      }
+      ev.preventDefault();
+      return;
+    }
+    if (k === BACK1 || k === BACK2) {
+      if (view === "search") { showView(prevView); announceDock(); }
+      else if (view === "apps") { showView("home"); announceDock(); }
+      else announce("זהו מסך הבית שלך.");
+      ev.preventDefault();
+      return;
+    }
+  }
+
+  /* ---------- visibility: Home button comeback ---------- */
+  function onVisibility() {
+    if (document.hidden) {
+      if (!launching) tellHelper({ cmd: "away" });
+    } else {
+      launching = false;
+      stopPageWatch();
+      tellHelper({ cmd: "stop" });
+      tellHelper({ cmd: "guard", shown: shownIds().join(",") });
+      showView("home");
+      tickClock();
+    }
+  }
+
+  /* ---------- load ---------- */
+  function loadAppsInto(target, keepRef) {
+    var hidden = {};
+    hiddenIds().forEach(function (id) { hidden[id] = true; });
+    var filtered = target.filter(function (a) { return !hidden[a.id]; });
+    filtered.sort(function (a, b) {
+      return String(a.name).localeCompare(String(b.name), "he");
+    });
+    apps.length = 0;
+    filtered.forEach(function (a) { apps.push(a); });
+  }
+
   function loadApps() {
     if (!HAS_TIZEN || !window.tizen.application.getAppsInfo) {
-      apps = sortApps(DEMO_APPS);
-      renderDock();
+      DEMO_APPS.forEach(function (a) { installedIds[a.id] = true; });
+      loadAppsInto(DEMO_APPS.slice());
+      afterLoad();
       return;
     }
     try {
       window.tizen.application.getAppsInfo(function (list) {
-        var mine = "InstHome01.Home";
-        apps = sortApps(list.filter(function (a) {
-          return a && a.show && a.id && a.id !== mine && a.name;
-        }).map(function (a) {
-          return { id: a.id, name: a.name, iconPath: a.iconPath || "" };
-        }));
-        if (!apps.length) apps = sortApps(DEMO_APPS);
-        renderDock();
+        var raw = [];
+        list.forEach(function (a) {
+          if (a && a.id) {
+            installedIds[a.id] = true;
+            if (a.show && a.name && a.id !== APP_ID) {
+              raw.push({ id: a.id, name: a.name, iconPath: a.iconPath || "" });
+            }
+          }
+        });
+        if (!raw.length) raw = DEMO_APPS.slice();
+        loadAppsInto(raw);
+        afterLoad();
       }, function () {
-        apps = sortApps(DEMO_APPS);
-        renderDock();
+        loadAppsInto(DEMO_APPS.slice());
+        afterLoad();
       });
     } catch (e) {
-      apps = sortApps(DEMO_APPS);
-      renderDock();
+      loadAppsInto(DEMO_APPS.slice());
+      afterLoad();
     }
+  }
+
+  function afterLoad() {
+    computeDock();
+    renderBar();
+    renderDock(true);
+    renderKbd();
+    announceDock();
+    tellHelper({ cmd: "guard", shown: shownIds().join(",") });
   }
 
   /* ---------- boot ---------- */
   loadWallpaper();
   tickClock();
   setInterval(tickClock, 15000);
-  document.addEventListener("keydown", onKey);
+  ["clock", "date", "greeting", "focus-name"].forEach(function (id) {
+    $(id).classList.add("outline");
+  });
+  document.addEventListener("keydown", onKeyDown);
+  document.addEventListener("keyup", onKeyUp);
+  document.addEventListener("visibilitychange", onVisibility);
   loadApps();
 })();
