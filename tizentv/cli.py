@@ -787,6 +787,27 @@ def do_persistent_home(cfg):
     say("לביטול מלא ולשחזור המצב הקודם: אפשרות 13 בתפריט.")
 
 
+def do_remove_home_app(cfg):
+    """הסרת אפליקציית מסך הבית מהטלוויזיה דרך sdb."""
+    client = connect_or_report(get_tv_ip(cfg))
+    if not client:
+        return
+    confirm = ask("להסיר את אפליקציית מסך הבית מהטלוויזיה? כתוב כן")
+    if confirm != "כן":
+        say("בוטל.")
+        return
+    try:
+        reply = client.shell_text("0 vd_appuninstall InstHome01")
+    except Exception as exc:
+        say(f"ההסרה נכשלה: {exc}")
+        return
+    low = reply.lower()
+    if "fail" in low or "error" in low:
+        say("הטלוויזיה לא אישרה הסרה. ייתכן שהאפליקציה כבר לא מותקנת. פרט: " + reply.strip()[:120])
+    else:
+        say("אפליקציית מסך הבית הוסרה מהטלוויזיה.")
+
+
 def do_restore_home(cfg):
     say("שחזור: ביטול מסך הבית הקבוע והחזרת הטלוויזיה למצבה הקודם.")
     say("זה מוחק את כללי SmartThings, ואופציונלית גם את האפליקציה.")
@@ -863,6 +884,7 @@ def main():
         say("11. תיקון סדר האותיות על המסך (מי שלא משתמש ב-TalkBack)")
         say("12. מסך בית קבוע: נפתח לבד כשהטלוויזיה נדלקת (SmartThings)")
         say("13. שחזור: ביטול מסך הבית הקבוע ומחיקת הכללים")
+        say("14. הסרת אפליקציית מסך הבית מהטלוויזיה")
         say("0. יציאה")
         choice = ask("בחר מספר")
         if choice is None:
@@ -914,6 +936,8 @@ def main():
             do_persistent_home(cfg)
         elif choice == "13":
             do_restore_home(cfg)
+        elif choice == "14":
+            do_remove_home_app(cfg)
         elif choice == "0":
             say("להתראות.")
             return
