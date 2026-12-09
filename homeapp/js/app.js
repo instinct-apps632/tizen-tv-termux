@@ -225,16 +225,18 @@
     return null;
   }
 
-  /* returns {name, generic} - generic=true when no real name was found */
+  /* returns {name, generic, risky} - risky=true when the TV did not name the
+     app itself and it is not in the curated map: it may be a hidden Samsung
+     system app, so opening it needs a confirming second press. */
   function resolveName(a) {
     var n = String(a.name || "").trim();
-    if (n && n.toLowerCase() !== "app") return { name: n, generic: false };
+    if (n && n.toLowerCase() !== "app") return { name: n, generic: false, risky: false };
     var known = knownApp(a);
-    if (known) return { name: known[1], generic: false };
+    if (known) return { name: known[1], generic: false, risky: false };
     var fromId = nameFromId(a.id);
-    if (fromId) return { name: fromId, generic: false };
+    if (fromId) return { name: fromId, generic: false, risky: true };
     var digits = String(a.id).replace(/[^0-9]/g, "");
-    return { name: "אפליקציה " + (digits ? digits.slice(-4) : pkgOf(a.id)), generic: true };
+    return { name: "אפליקציה " + (digits ? digits.slice(-4) : pkgOf(a.id)), generic: true, risky: true };
   }
 
   /* icon candidates, best first: the registry path, Samsung's Smart Hub
@@ -557,11 +559,24 @@
     } catch (e) { plain(); }
   }
 
+  /* אפליקציות מערכת מוסתרות יכולות להיכנס למסכי בדיקה של הטלוויזיה.
+     פותחים אותן רק אחרי לחיצת אישור שנייה תוך 6 שניות. */
+  var confirmId = "", confirmUntil = 0;
   function openApp(id) {
     var app = appById(id);
     if (!HAS_TIZEN) {
       announce(bidi(app ? app.name : id) + " - תצוגה מקדימה בלבד");
       return;
+    }
+    if (app && app.risky) {
+      var now = Date.now();
+      if (confirmId !== id || now > confirmUntil) {
+        confirmId = id;
+        confirmUntil = now + 6000;
+        announce(bidi(app.name) + " - אפליקציית מערכת. ייתכן שאינה מיועדת לפתיחה. לפתיחה בכל זאת, לחץ שוב תוך 6 שניות.");
+        return;
+      }
+      confirmId = "";
     }
     launching = true;
     rememberLaunched(id);
@@ -865,7 +880,7 @@
             installedIds[a.id] = true;
             if (a.show && a.id !== APP_ID) {
               var resolved = resolveName(a);
-              raw.push({ id: a.id, name: resolved.name, iconPath: a.iconPath || "", generic: resolved.generic });
+              raw.push({ id: a.id, name: resolved.name, iconPath: a.iconPath || "", generic: resolved.generic, risky: resolved.risky });
             }
           }
         });
