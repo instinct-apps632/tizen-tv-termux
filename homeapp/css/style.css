@@ -35,15 +35,20 @@ html, body {
 
 /* מסגרת שחורה לטקסט לבן - קריא על כל תמונה */
 .outline {
-  -webkit-text-stroke: 0.35vh rgba(0,0,0,0.85);
+  -webkit-text-stroke: 0.55vh rgba(0,0,0,0.95);
   paint-order: stroke fill;
   text-shadow:
-    0 0 1.4vh rgba(0,0,0,0.95),
-    0.18vh 0.18vh 0.5vh rgba(0,0,0,0.9),
-    -0.18vh -0.18vh 0.5vh rgba(0,0,0,0.9),
-    0.18vh -0.18vh 0.5vh rgba(0,0,0,0.9),
-    -0.18vh 0.18vh 0.5vh rgba(0,0,0,0.9),
-    0 0.5vh 2vh rgba(0,0,0,0.8);
+    0 0 1.8vh rgba(0,0,0,1),
+    0 0 0.6vh rgba(0,0,0,1),
+    0.25vh 0.25vh 0.7vh rgba(0,0,0,0.95),
+    -0.25vh -0.25vh 0.7vh rgba(0,0,0,0.95),
+    0.25vh -0.25vh 0.7vh rgba(0,0,0,0.95),
+    -0.25vh 0.25vh 0.7vh rgba(0,0,0,0.95),
+    0.35vh 0 0.7vh rgba(0,0,0,0.95),
+    -0.35vh 0 0.7vh rgba(0,0,0,0.95),
+    0 0.35vh 0.7vh rgba(0,0,0,0.95),
+    0 -0.35vh 0.7vh rgba(0,0,0,0.95),
+    0 0.6vh 2.4vh rgba(0,0,0,0.85);
 }
 
 /* ---------- top bar (Smart Hub style) ---------- */
@@ -102,8 +107,8 @@ html, body {
 
 #greeting {
   position: absolute; top: 12.5vh; right: 4vw;
-  font-size: 6.4vh;
-  font-weight: 500;
+  font-size: 7.4vh;
+  font-weight: 700;
   pointer-events: none;
 }
 
