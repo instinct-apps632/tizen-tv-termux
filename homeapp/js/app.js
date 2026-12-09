@@ -162,6 +162,99 @@
   }
   function fileUrl(path) { return /^file:\/\//i.test(path) ? path : "file://" + path; }
 
+  /* ---------- name & icon resolution ----------
+     On Tizen 9 (DU7100) getAppsInfo returns name:"App" for most Samsung
+     store/system apps, so the real name is resolved from the app id:
+     a curated substring map first, then a cleaned id segment. */
+  var KNOWN_APPS = [
+    [/netflix|3201907018807/, "Netflix", "3201907018807", "#E50914"],
+    [/youtube|111299001912/, "YouTube", "111299001912", "#FF0000"],
+    [/primevideo|amazon|3201910019365/, "prime video", "3201910019365", "#00A8E1"],
+    [/disney/, "Disney+", null, "#113CCF"],
+    [/appletv|apple\.tv|3201807016590/, "Apple TV", null, "#000000"],
+    [/smartthings/, "SmartThings", null, "#0AAA8A"],
+    [/spotify/, "Spotify", null, "#1DB954"],
+    [/tiktok/, "TikTok", null, "#000000"],
+    [/browser|internet|3202010022079/, "דפדפן", "3202010022079", "#35A4EF"],
+    [/sting/, "STING+", null, "#7B2FF7"],
+    [/freetv|free\.tv/, "FreeTV", null, "#00B2A9"],
+    [/hulu/, "Hulu", null, "#1CE783"],
+    [/hbo|wbd\./, "Max", null, "#5822B4"],
+    [/paramount/, "Paramount+", null, "#0064FF"],
+    [/twitch/, "Twitch", null, "#9146FF"],
+    [/plex/, "Plex", null, "#E5A00D"],
+    [/kodi/, "Kodi", null, "#2D7DB2"],
+    [/vlc/, "VLC", null, "#FF7F00"],
+    [/deezer/, "Deezer", null, "#A238FF"],
+    [/tunein/, "TuneIn", null, "#1C203C"],
+    [/i24/, "i24NEWS", null, "#B59A5B"],
+    [/mako|keshet/, "קשת 12", null, "#FF6A00"],
+    [/reshet/, "רשת 13", null, "#00C8C8"],
+    [/(^|[^a-z])kan/, "כאן 11", null, "#E53935"],
+    [/cellcom/, "Cellcom tv", null, "#008FD7"],
+    [/partner/, "Partner TV", null, "#FF5A00"],
+    [/yesstv|yesplus/, "yes+", null, "#FFDD00"],
+    [/xbox|gamepass/, "Xbox", null, "#107C10"],
+    [/steam/, "Steam Link", null, "#171A21"],
+    [/gallery/, "גלריה", null, "#8E8E93"],
+    [/settings/, "הגדרות", null, "#8E8E93"]
+  ];
+  var ID_SKIP = { com: 1, org: 1, net: 1, tizen: 1, samsung: 1, samsungtv: 1, www: 1, app: 1, apps: 1, tv: 1, mobi: 1, il: 1, co: 1, io: 1 };
+
+  function pkgOf(id) { return String(id).split(".")[0]; }
+
+  function knownApp(app) {
+    var hay = (String(app.id) + " " + String(app.name || "")).toLowerCase();
+    for (var i = 0; i < KNOWN_APPS.length; i++) {
+      if (KNOWN_APPS[i][0].test(hay)) return KNOWN_APPS[i];
+    }
+    return null;
+  }
+
+  function nameFromId(id) {
+    var parts = String(id).split(".");
+    for (var i = parts.length - 1; i >= 0; i--) {
+      var p = parts[i].replace(/[^A-Za-z0-9\-]/g, "");
+      if (!p || /^[0-9]+$/.test(p)) continue;
+      if (ID_SKIP[p.toLowerCase()]) continue;
+      p = p.replace(/^tizen/i, "");
+      if (p.length < 3) continue;
+      p = p.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[\-_]+/g, " ");
+      return p.charAt(0).toUpperCase() + p.slice(1);
+    }
+    return null;
+  }
+
+  /* returns {name, generic} - generic=true when no real name was found */
+  function resolveName(a) {
+    var n = String(a.name || "").trim();
+    if (n && n.toLowerCase() !== "app") return { name: n, generic: false };
+    var known = knownApp(a);
+    if (known) return { name: known[1], generic: false };
+    var fromId = nameFromId(a.id);
+    if (fromId) return { name: fromId, generic: false };
+    var digits = String(a.id).replace(/[^0-9]/g, "");
+    return { name: "אפליקציה " + (digits ? digits.slice(-4) : pkgOf(a.id)), generic: true };
+  }
+
+  /* icon candidates, best first: the registry path, Samsung's Smart Hub
+     icon store (store-id and package-id forms), then the monogram. */
+  function iconCandidates(a) {
+    var out = [];
+    function add(p) { if (p && out.indexOf(p) === -1) out.push(p); }
+    add(a.iconPath);
+    var known = knownApp(a);
+    if (known && known[2]) add("/opt/share/webappservice/apps_icon/all/" + known[2] + "/304x304.png");
+    var pkg = pkgOf(a.id);
+    if (pkg && !ID_SKIP[pkg.toLowerCase()]) add("/opt/share/webappservice/apps_icon/all/" + pkg + "/304x304.png");
+    return out;
+  }
+
+  /* wrap Latin names so they stay ordered inside Hebrew announcements */
+  function bidi(name) {
+    return /[A-Za-z]/.test(String(name)) ? "\u202A" + name + "\u202C" : String(name);
+  }
+
   function makeMonogram(name) {
     var wrap = document.createElement("div");
     wrap.className = "monogram";
@@ -191,14 +284,18 @@
     tile.setAttribute("role", "button");
     tile.setAttribute("aria-label", app.name);
     tile.dataset.appId = app.id;
-    if (app.iconPath) {
+    var paths = iconCandidates(app);
+    if (paths.length) {
       var img = document.createElement("img");
       img.alt = "";
+      var step = 0;
       img.onerror = function () {
+        step += 1;
+        if (step < paths.length) { img.src = fileUrl(paths[step]); return; }
         if (img.parentNode) tile.removeChild(img);
         tile.appendChild(makeMonogram(app.name));
       };
-      img.src = fileUrl(app.iconPath);
+      img.src = fileUrl(paths[0]);
       tile.appendChild(img);
     } else {
       tile.appendChild(makeMonogram(app.name));
@@ -463,7 +560,7 @@
   function openApp(id) {
     var app = appById(id);
     if (!HAS_TIZEN) {
-      announce((app ? app.name : id) + " - תצוגה מקדימה בלבד");
+      announce(bidi(app ? app.name : id) + " - תצוגה מקדימה בלבד");
       return;
     }
     launching = true;
@@ -476,7 +573,7 @@
       }, 6000);
     }, function () {
       launching = false;
-      announce("לא הצלחתי לפתוח את " + (app ? app.name : id));
+      announce("לא הצלחתי לפתוח את " + bidi(app ? app.name : id));
     });
   }
 
@@ -525,12 +622,12 @@
   }
   function announceDock() {
     if (!dockIds.length) return;
-    announce(dockName(dockIds[dockIndex]) + ", " + (dockIndex + 1) + " מתוך " + dockIds.length);
+    announce(bidi(dockName(dockIds[dockIndex])) + ", " + (dockIndex + 1) + " מתוך " + dockIds.length);
   }
   function announceGrid() {
     var total = apps.length + (hiddenIds().length ? 1 : 0);
     var name = gridIndex < apps.length ? apps[gridIndex].name : "אפליקציות מוסתרות";
-    announce(name + ", " + (gridIndex + 1) + " מתוך " + total);
+    announce(bidi(name) + ", " + (gridIndex + 1) + " מתוך " + total);
   }
 
   /* ---------- hide / move ---------- */
@@ -547,7 +644,7 @@
     var hidden = hiddenIds();
     hidden.push(app.id);
     saveList(HIDDEN_KEY, hidden);
-    announce(app.name + " הוסתרה. לשחזור: האריח 'אפליקציות מוסתרות' בסוף הרשימה.");
+    announce(bidi(app.name) + " הוסתרה. לשחזור: האריח 'אפליקציות מוסתרות' בסוף הרשימה.");
     loadAppsInto(apps, true);
     if (gridIndex >= apps.length) gridIndex = Math.max(0, apps.length - 1);
     renderGrid();
@@ -557,7 +654,7 @@
     if (dockIds[dockIndex] === ALL_TILE) return;
     moving = true;
     movingSnapshot = dockIds.slice();
-    announce("מצב הזזה של " + dockName(dockIds[dockIndex]) +
+    announce("מצב הזזה של " + bidi(dockName(dockIds[dockIndex])) +
       ". חצים להזזה, אנטר לאישור, חזרה לביטול.");
     renderDock(false);
   }
@@ -746,6 +843,7 @@
     hiddenIds().forEach(function (id) { hidden[id] = true; });
     var filtered = target.filter(function (a) { return !hidden[a.id]; });
     filtered.sort(function (a, b) {
+      if (!!a.generic !== !!b.generic) return a.generic ? 1 : -1;
       return String(a.name).localeCompare(String(b.name), "he");
     });
     apps.length = 0;
@@ -765,8 +863,9 @@
         list.forEach(function (a) {
           if (a && a.id) {
             installedIds[a.id] = true;
-            if (a.show && a.name && a.id !== APP_ID) {
-              raw.push({ id: a.id, name: a.name, iconPath: a.iconPath || "" });
+            if (a.show && a.id !== APP_ID) {
+              var resolved = resolveName(a);
+              raw.push({ id: a.id, name: resolved.name, iconPath: a.iconPath || "", generic: resolved.generic });
             }
           }
         });
