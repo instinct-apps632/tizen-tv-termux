@@ -1,0 +1,156 @@
+/* מסך הבית שלי - cinematic, photo-first, accessible TV home screen.
+   Designed at 1920x1080, scales with viewport units.
+   Layout: UI lives on the left/center so the person in the photo (right
+   side) stays fully visible. */
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0b0e14;
+  font-family: "SamsungOne", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  color: #fff;
+  -webkit-font-smoothing: antialiased;
+  cursor: none;
+}
+
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* ---------- wallpaper ---------- */
+#wall {
+  position: absolute; inset: 0;
+  background: #0b0e14 center / cover no-repeat;
+}
+
+/* gentle cinematic scrim: keeps the photo alive, makes text pop */
+#scrim {
+  position: absolute; inset: 0;
+  background:
+    linear-gradient(to bottom, rgba(6,10,18,0.34) 0%, rgba(6,10,18,0) 24%),
+    linear-gradient(105deg, rgba(6,10,18,0.52) 0%, rgba(6,10,18,0.18) 34%, rgba(6,10,18,0) 58%),
+    linear-gradient(to top, rgba(6,10,18,0.82) 0%, rgba(6,10,18,0.38) 26%, rgba(6,10,18,0) 48%);
+}
+
+/* ---------- top bar ---------- */
+#clock-block {
+  position: absolute; top: 5vh; left: 4.8vw;
+  pointer-events: none;
+}
+#clock {
+  font-size: 11vh;
+  font-weight: 200;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  text-shadow: 0 2px 24px rgba(0,0,0,0.55);
+}
+#date {
+  margin-top: 1.1vh;
+  font-size: 3.7vh;
+  font-weight: 400;
+  color: rgba(255,255,255,0.92);
+  text-shadow: 0 1px 14px rgba(0,0,0,0.6);
+}
+#greeting {
+  position: absolute; top: 6vh; right: 4.8vw;
+  font-size: 4.4vh;
+  font-weight: 300;
+  color: rgba(255,255,255,0.95);
+  text-shadow: 0 1px 16px rgba(0,0,0,0.65);
+  pointer-events: none;
+}
+
+/* ---------- dock stage (left ~62%, keeps the right side clean) ---------- */
+#stage {
+  position: absolute; left: 0; bottom: 0;
+  width: 62%;
+  padding: 0 3vw 6vh 4.8vw;
+}
+
+#focus-name {
+  text-align: center;
+  font-size: 5.2vh;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  min-height: 6.8vh;
+  margin-bottom: 2.4vh;
+  text-shadow: 0 2px 22px rgba(0,0,0,0.75);
+}
+
+#dock {
+  display: flex;
+  direction: rtl;
+  justify-content: flex-start;
+  align-items: flex-end;
+  gap: 1.4vw;
+  min-height: 19.5vh;
+  overflow: hidden;
+  padding: 2.6vh 2.2vw 1vh 0.6vw;
+  -webkit-mask-image: linear-gradient(to left, black 86%, transparent 99%);
+  mask-image: linear-gradient(to left, black 86%, transparent 99%);
+}
+
+.tile {
+  position: relative;
+  width: 15vh; height: 15vh;
+  flex: 0 0 auto;
+  border-radius: 2.8vh;
+  background: rgba(255,255,255,0.10);
+  border: 0.4vh solid transparent;
+  display: flex; align-items: center; justify-content: center;
+  transition: transform 180ms cubic-bezier(.2,.9,.25,1.2),
+              background 180ms ease, border-color 180ms ease,
+              box-shadow 180ms ease, opacity 180ms ease;
+  opacity: 0.82;
+  overflow: hidden;
+  box-shadow: 0 1vh 3vh rgba(0,0,0,0.35);
+}
+.tile img {
+  width: 74%; height: 74%;
+  object-fit: contain;
+  border-radius: 1.6vh;
+}
+.tile .monogram {
+  width: 74%; height: 74%;
+  border-radius: 1.6vh;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 5.6vh; font-weight: 700; color: #fff;
+  text-shadow: 0 2px 10px rgba(0,0,0,0.4);
+}
+
+.tile.focused {
+  transform: translateY(-1.6vh) scale(1.22);
+  background: rgba(255,255,255,0.20);
+  border-color: #fff;
+  opacity: 1;
+  box-shadow: 0 0 0 0.5vh rgba(255,255,255,0.28),
+              0 2.4vh 6vh rgba(0,0,0,0.55);
+  z-index: 2;
+}
+
+/* entrance */
+.tile.enter { animation: rise 500ms cubic-bezier(.16,.84,.3,1) backwards; }
+@keyframes rise {
+  from { opacity: 0; transform: translateY(4vh) scale(0.92); }
+  to   { opacity: 0.82; transform: translateY(0) scale(1); }
+}
+
+.tile .monogram {
+  flex-direction: column;
+  gap: 0.4vh;
+  padding: 0.8vh 0.4vh;
+}
+.monogram-letter {
+  font-size: 4.6vh; font-weight: 700; line-height: 1;
+  color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,0.4);
+}
+.monogram-name {
+  font-size: 1.9vh; font-weight: 600; line-height: 1.1;
+  color: rgba(255,255,255,0.95);
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-align: center;
+}
+.monogram-name { direction: ltr; unicode-bidi: plaintext; }
