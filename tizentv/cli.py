@@ -15,7 +15,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tizentv import certs, diag as diag_mod
-from tizentv import discovery, hebrew, homeapp, testapp, tvrest, wgt_sign
+from tizentv import discovery, hebrew, homeapp, smartthings, testapp, tvrest, wgt_sign
 from tizentv.client import SdbClient, SdbConnectError
 from tizentv.installer import (
     InstallRejected,
@@ -669,7 +669,11 @@ def do_home_app(cfg):
         say("פותח את מסך הבית על הטלוויזיה...")
         launch_app(client, homeapp.APP_ID)
         say("זהו - מסך הבית האישי שלך על הטלוויזיה.")
-        say("חזרה ל-Smart Hub: כפתור הבית או כפתור חזרה בשלט.")
+        say("ניווט: חצים, אנטר לפתיחה. למעלה מגיע לסרגל העליון:")
+        say("חיפוש, הגדרות, מקורות, ו-Smart Hub של סמסונג ל-3 דקות.")
+        say("לחיצה ארוכה על אנטר בשורה הראשית מזיזה אריחים; במסך האפליקציות מסתירה.")
+        say("כשיוצאים מאפליקציה, מסך הבית חוזר לבד.")
+        say("כדי שייפתח לבד גם כשהטלוויזיה נדלקת: אפשרות 12 בתפריט.")
         say("מחיקה: מרשימת האפליקציות בטלוויזיה, כמו כל אפליקציה.")
     except InstallRejected as exc:
         if exc.kind == "signature":
@@ -684,6 +688,137 @@ def do_home_app(cfg):
         say(f"פרט טכני לתמיכה: {exc}")
     finally:
         client.close()
+
+
+def _ask_token():
+    """קלט טוקן נסתר (לא מוצג על המסך ולא נשמר בהיסטוריה)."""
+    import getpass
+    say("הדבק את הטוקן ולחץ אנטר. הוא לא יוצג על המסך.")
+    try:
+        return getpass.getpass("> ").strip()
+    except (KeyboardInterrupt, EOFError):
+        return ""
+
+
+def do_persistent_home(cfg):
+    say("מסך בית קבוע: הטלוויזיה תפתח את מסך הבית שלך לבד כשהיא נדלקת,")
+    say("וגם אחרי כפתור הבית בשלט. בלי root, בלי שינוי מערכת.")
+    say("המנגנון: שני כללים בענן SmartThings של סמסונג, בחשבון שלך.")
+    say("")
+    say("שלב 1 מתוך 5: ודא שמסך הבית האישי כבר מותקן (אפשרות 10 בתפריט).")
+    answer = ask("מסך הבית מותקן ועובד? כתוב כן")
+    if answer != "כן":
+        say("קודם התקן את מסך הבית באפשרות 10, ואז חזור לכאן.")
+        return
+    say("")
+    say("שלב 2 מתוך 5: הוסף את הטלוויזיה לאפליקציית SmartThings בטלפון.")
+    say("1. פתח את אפליקציית SmartThings (של סמסונג) בטלפון.")
+    say("2. לחץ על פלוס, ואז 'הוספת מכשיר', ובחר את הטלוויזיה.")
+    say("3. ודא שהטלוויזיה מופיעה ברשימת המכשירים ואפשר לכבות אותה מהאפליקציה.")
+    answer = ask("הטלוויזיה מופיעה ב-SmartThings? כתוב כן")
+    if answer != "כן":
+        say("צריך שהטלוויזיה תופיע ב-SmartThings לפני שממשיכים. עצרתי כאן.")
+        return
+    say("")
+    say("שלב 3 מתוך 5: יצירת טוקן (מפתח גישה אישי) בחשבון SmartThings שלך.")
+    say("1. פתח בדפדפן הטלפון את הכתובת: account.smartthings.com/tokens")
+    say("2. התחבר עם אותו חשבון סמסונג שב-SmartThings.")
+    say("3. לחץ 'Create new token'. תן שם כלשהו.")
+    say("4. סמן: Devices (קריאה והרצה), Locations (קריאה), Rules (קריאה, כתיבה והרצה).")
+    say("5. לחץ Create, והעתק את הטוקן שמופיע.")
+    say("הטוקן נשמר רק בטלפון שלך, בקובץ מוגן, ומשמש רק מול שרת סמסונג.")
+    token = _ask_token()
+    if not token:
+        say("לא התקבל טוקן. בוטל, שום דבר לא נשמר.")
+        return
+    if not smartthings.valid_token(token):
+        say("הטוקן לא נראה תקין (צריך להיות בצורה 8-4-4-4-12 של ספרות ואותיות).")
+        say("ייתכן שההעתקה לא מלאה. נסה שוב דרך אפשרות 12.")
+        return
+    say("")
+    say("שלב 4 מתוך 5: מוצא את הטלוויזיה בענן...")
+    client = smartthings.SmartThingsClient(token)
+    try:
+        tv = client.find_tv()
+    except smartthings.SmartThingsError as exc:
+        say(f"החיבור ל-SmartThings נכשל: {exc}")
+        say("אם זו שגיאת הרשאה, ייתכן שהטוקן בלי הסימונים הנכונים. צור חדש ונסה שוב.")
+        return
+    if not tv:
+        say("לא נמצאה טלוויזיה בחשבון SmartThings. ודא שהיא נוספה לאפליקציה ונסה שוב.")
+        return
+    label = tv.get("label", "")
+    device_id = tv.get("deviceId", "")
+    location_id = tv.get("locationId", "")
+    say(f"נמצאה טלוויזיה: {label}")
+    answer = ask("זו הטלוויזיה הנכונה? כתוב כן")
+    if answer != "כן":
+        say("בוטל. אם יש כמה טלוויזיות, שנה את שם הטלוויזיה ב-SmartThings ונסה שוב.")
+        return
+    say("")
+    say("בודק שהטלוויזיה מקבלת פקודת פתיחת אפליקציה...")
+    try:
+        client.launch_app(device_id)
+    except smartthings.SmartThingsError as exc:
+        say(f"הטלוויזיה לא קיבלה את הפקודה: {exc}")
+        say("ייתכן שהדגם לא חושף את היכולת הזאת לענן. לא נוצר שום כלל.")
+        return
+    answer = ask("מסך הבית נפתח עכשיו על הטלוויזיה? כתוב כן, או לא")
+    if answer != "כן":
+        say("הפקודה נשלחה אבל מסך הבית לא נפתח. אפשר להמשיך וליצור את הכללים")
+        answer2 = ask("בכל זאת, או לעצור כאן? כתוב המשך או עצור")
+        if answer2 != "המשך":
+            say("עצרתי. לא נוצר שום כלל.")
+            return
+    say("")
+    say("שלב 5 מתוך 5: יוצר את שני הכללים בענן...")
+    try:
+        client.create_poweron_rule(device_id, location_id)
+        say("נוצר כלל 1: כשהטלוויזיה נדלקת מסטנדביי, מסך הבית נפתח.")
+        client.create_checkin_rule(device_id, location_id)
+        say("נוצר כלל 2: אחרי ניתוק מהחשמל, מסך הבית נפתח כשהטלוויזיה חוזרת לרשת.")
+    except smartthings.SmartThingsError as exc:
+        say(f"יצירת הכללים נכשלה: {exc}")
+        return
+    smartthings.save_token(token)
+    say("")
+    say("הכל מוכן. מעכשיו הטלוויזיה פותחת את מסך הבית שלך לבד.")
+    say("שים לב: אחרי ניתוק מהחשמל לוקח כדקה וחצי עד שהוא נפתח.")
+    say("לביטול מלא ולשחזור המצב הקודם: אפשרות 13 בתפריט.")
+
+
+def do_restore_home(cfg):
+    say("שחזור: ביטול מסך הבית הקבוע והחזרת הטלוויזיה למצבה הקודם.")
+    say("זה מוחק את כללי SmartThings, ואופציונלית גם את האפליקציה.")
+    token = smartthings.load_token()
+    if token:
+        say("שלב 1: מוחק את הכללים מהענן...")
+        client = smartthings.SmartThingsClient(token)
+        try:
+            tv = client.find_tv()
+            if tv:
+                location_id = tv.get("locationId", "")
+                n1 = client.delete_rules_by_name(location_id, smartthings.RULE_POWERON)
+                n2 = client.delete_rules_by_name(location_id, smartthings.RULE_CHECKIN)
+                say(f"נמחקו {n1 + n2} כללים.")
+            else:
+                say("לא נמצאה טלוויזיה בחשבון. אולי הכללים כבר נמחקו.")
+        except smartthings.SmartThingsError as exc:
+            say(f"המחיקה מהענן נכשלה: {exc}")
+            say("אפשר למחוק ידנית: my.smartthings.com, Advanced, Rules.")
+        smartthings.forget_token()
+        say("הטוקן נמחק מהטלפון.")
+    else:
+        say("לא נמצא טוקן שמור בטלפון. אם יצרת כללים, מחק אותם ב-")
+        say("my.smartthings.com, Advanced, Rules.")
+    say("")
+    say("שלב 2: מחיקת האפליקציה מהטלוויזיה (אופציונלי).")
+    answer = ask("למחוק גם את מסך הבית מהטלוויזיה? כתוב כן, או אנטר לדלג")
+    if answer == "כן":
+        say("בטלוויזיה: פתח את מסך האפליקציות, עבור על 'מסך הבית שלי',")
+        say("לחץ לחיצה ארוכה על אנטר, ובחר מחיקה.")
+        say("אחרי המחיקה הטלוויזיה בדיוק כפי שהייתה לפני ההתקנה.")
+    say("השחזור הסתיים.")
 
 
 def do_uninstall_tool():
@@ -726,6 +861,8 @@ def main():
         say("9. התקנת אפליקציית בדיקה מובנית (מוכיח שהחתימה עובדת)")
         say("10. מסך בית אישי עם התמונה שלך")
         say("11. תיקון סדר האותיות על המסך (מי שלא משתמש ב-TalkBack)")
+        say("12. מסך בית קבוע: נפתח לבד כשהטלוויזיה נדלקת (SmartThings)")
+        say("13. שחזור: ביטול מסך הבית הקבוע ומחיקת הכללים")
         say("0. יציאה")
         choice = ask("בחר מספר")
         if choice is None:
@@ -773,6 +910,10 @@ def main():
                     say("שים לב: במצב זה TalkBack קורא הפוך. לחזרה, שוב אפשרות 11.")
                 else:
                     say("מצב TalkBack: הטקסט בסדר לוגי, TalkBack קורא נכון.")
+        elif choice == "12":
+            do_persistent_home(cfg)
+        elif choice == "13":
+            do_restore_home(cfg)
         elif choice == "0":
             say("להתראות.")
             return
