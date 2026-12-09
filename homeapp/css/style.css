@@ -1,7 +1,6 @@
-/* מסך הבית שלי - cinematic, photo-first, accessible TV home screen.
-   Designed at 1920x1080, scales with viewport units.
-   Layout: UI lives on the left/center so the person in the photo (right
-   side) stays fully visible. */
+/* מסך הבית שלי - בסגנון Smart Hub של Tizen 9, עם התמונה האישית כרקע.
+   מעוצב ל-1920x1080, נמתח עם יחידות viewport.
+   ביצועים: שכבות שטוחות, בלי מסכות CSS, בלי תערובות שקיפות כבדות. */
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -26,73 +25,120 @@ html, body {
   background: #0b0e14 center / cover no-repeat;
 }
 
-/* gentle cinematic scrim: keeps the photo alive, makes text pop */
+/* שכווה כהה עדינה: שומרת על התמונה חיה ונותנת ניגוד לטקסט */
 #scrim {
   position: absolute; inset: 0;
   background:
-    linear-gradient(to bottom, rgba(6,10,18,0.34) 0%, rgba(6,10,18,0) 24%),
-    linear-gradient(105deg, rgba(6,10,18,0.52) 0%, rgba(6,10,18,0.18) 34%, rgba(6,10,18,0) 58%),
-    linear-gradient(to top, rgba(6,10,18,0.82) 0%, rgba(6,10,18,0.38) 26%, rgba(6,10,18,0) 48%);
+    linear-gradient(to bottom, rgba(6,10,18,0.45) 0%, rgba(6,10,18,0) 26%),
+    linear-gradient(to top, rgba(6,10,18,0.80) 0%, rgba(6,10,18,0.30) 30%, rgba(6,10,18,0) 55%);
 }
 
-/* ---------- top bar ---------- */
+/* מסגרת שחורה לטקסט לבן - קריא על כל תמונה */
+.outline {
+  -webkit-text-stroke: 0.35vh rgba(0,0,0,0.85);
+  paint-order: stroke fill;
+  text-shadow:
+    0 0 1.4vh rgba(0,0,0,0.95),
+    0.18vh 0.18vh 0.5vh rgba(0,0,0,0.9),
+    -0.18vh -0.18vh 0.5vh rgba(0,0,0,0.9),
+    0.18vh -0.18vh 0.5vh rgba(0,0,0,0.9),
+    -0.18vh 0.18vh 0.5vh rgba(0,0,0,0.9),
+    0 0.5vh 2vh rgba(0,0,0,0.8);
+}
+
+/* ---------- top bar (Smart Hub style) ---------- */
+#topbar {
+  position: absolute; top: 0; left: 0; right: 0;
+  height: 13vh;
+  padding: 2.6vh 4vw 0 4vw;
+}
+
+#bar {
+  display: flex;
+  direction: rtl;
+  align-items: center;
+  gap: 1.2vw;
+}
+
+.bar-item {
+  padding: 1.1vh 2.2vh;
+  border-radius: 3.2vh;
+  font-size: 3.1vh;
+  font-weight: 600;
+  color: rgba(255,255,255,0.88);
+  background: rgba(10,14,22,0.42);
+  border: 0.35vh solid transparent;
+  white-space: nowrap;
+  transition: transform 150ms ease, background 150ms ease, border-color 150ms ease;
+}
+.bar-item.tab.active {
+  background: rgba(255,255,255,0.92);
+  color: #10131c;
+}
+.bar-item.focused {
+  transform: scale(1.13);
+  border-color: #fff;
+  background: rgba(255,255,255,0.22);
+  color: #fff;
+  text-shadow: 0 0.2vh 0.8vh rgba(0,0,0,0.9);
+}
+
 #clock-block {
-  position: absolute; top: 5vh; left: 4.8vw;
+  position: absolute; top: 2.2vh; left: 4vw;
   pointer-events: none;
+  text-align: left;
 }
 #clock {
-  font-size: 11vh;
+  font-size: 8.2vh;
   font-weight: 200;
   letter-spacing: 0.02em;
   line-height: 1;
-  text-shadow: 0 2px 24px rgba(0,0,0,0.55);
 }
 #date {
-  margin-top: 1.1vh;
-  font-size: 3.7vh;
-  font-weight: 400;
-  color: rgba(255,255,255,0.92);
-  text-shadow: 0 1px 14px rgba(0,0,0,0.6);
+  margin-top: 0.6vh;
+  font-size: 3.4vh;
+  font-weight: 500;
 }
+
 #greeting {
-  position: absolute; top: 6vh; right: 4.8vw;
-  font-size: 4.4vh;
-  font-weight: 300;
-  color: rgba(255,255,255,0.95);
-  text-shadow: 0 1px 16px rgba(0,0,0,0.65);
+  position: absolute; top: 12.5vh; right: 4vw;
+  font-size: 6.4vh;
+  font-weight: 500;
   pointer-events: none;
 }
 
-/* ---------- dock stage (left ~62%, keeps the right side clean) ---------- */
+/* ---------- views ---------- */
 #stage {
-  position: absolute; left: 0; bottom: 0;
-  width: 62%;
-  padding: 0 3vw 6vh 4.8vw;
+  position: absolute; left: 0; right: 0; bottom: 0;
+  padding: 0 4vw 5.5vh 4vw;
 }
 
 #focus-name {
-  text-align: center;
-  font-size: 5.2vh;
+  font-size: 5.6vh;
   font-weight: 600;
-  letter-spacing: 0.01em;
-  min-height: 6.8vh;
-  margin-bottom: 2.4vh;
-  text-shadow: 0 2px 22px rgba(0,0,0,0.75);
+  min-height: 7.4vh;
+  margin-bottom: 2.2vh;
+  text-align: center;
 }
 
+.view-title {
+  font-size: 4.6vh;
+  font-weight: 600;
+  margin-bottom: 2.4vh;
+}
+
+/* ---------- dock (home recents row) ---------- */
 #dock {
   display: flex;
   direction: rtl;
-  justify-content: flex-start;
   align-items: flex-end;
   gap: 1.4vw;
-  min-height: 19.5vh;
+  min-height: 21vh;
   overflow: hidden;
-  padding: 2.6vh 2.2vw 1vh 0.6vw;
-  -webkit-mask-image: linear-gradient(to left, black 86%, transparent 99%);
-  mask-image: linear-gradient(to left, black 86%, transparent 99%);
+  padding: 2.8vh 1vw 1vh 1vw;
 }
 
+/* ---------- tiles ---------- */
 .tile {
   position: relative;
   width: 15vh; height: 15vh;
@@ -101,47 +147,39 @@ html, body {
   background: rgba(255,255,255,0.10);
   border: 0.4vh solid transparent;
   display: flex; align-items: center; justify-content: center;
-  transition: transform 180ms cubic-bezier(.2,.9,.25,1.2),
-              background 180ms ease, border-color 180ms ease,
-              box-shadow 180ms ease, opacity 180ms ease;
-  opacity: 0.82;
+  transition: transform 170ms cubic-bezier(.2,.9,.25,1.15),
+              background 170ms ease, border-color 170ms ease,
+              box-shadow 170ms ease, opacity 170ms ease;
+  opacity: 0.88;
   overflow: hidden;
   box-shadow: 0 1vh 3vh rgba(0,0,0,0.35);
 }
 .tile img {
-  width: 74%; height: 74%;
+  width: 72%; height: 72%;
   object-fit: contain;
   border-radius: 1.6vh;
 }
+.tile.focused {
+  transform: translateY(-1.4vh) scale(1.18);
+  background: rgba(255,255,255,0.22);
+  border-color: #fff;
+  opacity: 1;
+  box-shadow: 0 0 0 0.5vh rgba(255,255,255,0.30),
+              0 2.2vh 5vh rgba(0,0,0,0.55);
+  z-index: 2;
+}
+.tile.moving {
+  border-color: #ffd54a;
+  background: rgba(255,213,74,0.18);
+}
+
 .tile .monogram {
   width: 74%; height: 74%;
   border-radius: 1.6vh;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 5.6vh; font-weight: 700; color: #fff;
-  text-shadow: 0 2px 10px rgba(0,0,0,0.4);
-}
-
-.tile.focused {
-  transform: translateY(-1.6vh) scale(1.22);
-  background: rgba(255,255,255,0.20);
-  border-color: #fff;
-  opacity: 1;
-  box-shadow: 0 0 0 0.5vh rgba(255,255,255,0.28),
-              0 2.4vh 6vh rgba(0,0,0,0.55);
-  z-index: 2;
-}
-
-/* entrance */
-.tile.enter { animation: rise 500ms cubic-bezier(.16,.84,.3,1) backwards; }
-@keyframes rise {
-  from { opacity: 0; transform: translateY(4vh) scale(0.92); }
-  to   { opacity: 0.82; transform: translateY(0) scale(1); }
-}
-
-.tile .monogram {
-  flex-direction: column;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
   gap: 0.4vh;
-  padding: 0.8vh 0.4vh;
+  padding: 0.6vh 0.4vh;
 }
 .monogram-letter {
   font-size: 4.6vh; font-weight: 700; line-height: 1;
@@ -152,5 +190,73 @@ html, body {
   color: rgba(255,255,255,0.95);
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   text-align: center;
+  direction: ltr; unicode-bidi: plaintext;
 }
-.monogram-name { direction: ltr; unicode-bidi: plaintext; }
+
+/* כניסה: רק הפריטים הראשונים מונפשים, כדי לא להכביד על המעבד */
+.tile.enter { animation: rise 420ms cubic-bezier(.16,.84,.3,1) backwards; }
+@keyframes rise {
+  from { opacity: 0; transform: translateY(3vh) scale(0.94); }
+  to   { opacity: 0.88; transform: translateY(0) scale(1); }
+}
+
+/* ---------- apps grid ---------- */
+#grid {
+  display: flex;
+  direction: rtl;
+  flex-wrap: wrap;
+  gap: 2.2vh 1.6vw;
+  max-height: 52vh;
+  overflow: hidden;
+  padding: 2vh 1vw;
+}
+#grid .tile { width: 12.5vh; height: 12.5vh; }
+#grid .tile.focused { transform: scale(1.16); }
+
+/* ---------- search ---------- */
+#search-box {
+  background: rgba(10,14,22,0.55);
+  border-radius: 2vh;
+  padding: 1.6vh 2.4vh;
+  margin-bottom: 2.4vh;
+  min-height: 7.5vh;
+}
+#search-text {
+  font-size: 4.2vh;
+  font-weight: 500;
+  min-height: 5vh;
+  direction: rtl;
+}
+#kbd {
+  display: flex;
+  direction: rtl;
+  flex-wrap: wrap;
+  gap: 1.1vh 0.9vh;
+  margin-bottom: 2.2vh;
+  max-width: 92vw;
+}
+.key {
+  min-width: 7.2vh;
+  padding: 1vh 1.4vh;
+  text-align: center;
+  font-size: 3.4vh;
+  font-weight: 600;
+  border-radius: 1.6vh;
+  background: rgba(255,255,255,0.10);
+  border: 0.35vh solid transparent;
+  transition: transform 140ms ease, background 140ms ease, border-color 140ms ease;
+}
+.key.focused {
+  transform: scale(1.18);
+  background: rgba(255,255,255,0.24);
+  border-color: #fff;
+}
+#search-results {
+  display: flex;
+  direction: rtl;
+  gap: 1.4vw;
+  overflow: hidden;
+  min-height: 17vh;
+  padding: 1.6vh 1vw;
+}
+#search-results .tile { width: 12.5vh; height: 12.5vh; }
