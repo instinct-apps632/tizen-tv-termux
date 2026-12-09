@@ -179,7 +179,7 @@
     [/sting/, "STING+", null, "#7B2FF7"],
     [/freetv|free\.tv/, "FreeTV", null, "#00B2A9"],
     [/hulu/, "Hulu", null, "#1CE783"],
-    [/hbo|wbd\./, "Max", null, "#5822B4"],
+    [/(^|[^a-z])hbo|hbomax|wbd\./, "Max", null, "#5822B4"],
     [/paramount/, "Paramount+", null, "#0064FF"],
     [/twitch/, "Twitch", null, "#9146FF"],
     [/plex/, "Plex", null, "#E5A00D"],
@@ -195,9 +195,24 @@
     [/partner/, "Partner TV", null, "#FF5A00"],
     [/yesstv|yesplus/, "yes+", null, "#FFDD00"],
     [/xbox|gamepass/, "Xbox", null, "#107C10"],
-    [/steam/, "Steam Link", null, "#171A21"],
+    [/(^|[^a-z])steam/, "Steam Link", null, "#171A21"],
     [/gallery/, "גלריה", null, "#8E8E93"],
-    [/settings/, "הגדרות", null, "#8E8E93"]
+    [/settings/, "הגדרות", null, "#8E8E93"],
+    [/crunchyroll/, "Crunchyroll", null, "#F47521"],
+    [/dazn/, "DAZN", null, "#0C161B"],
+    [/espn/, "ESPN", null, "#D00000"],
+    [/peacock/, "Peacock", null, "#000000"],
+    [/tubi/, "Tubi", null, "#7408E3"],
+    [/pluto/, "Pluto TV", null, "#FFE600"],
+    [/discovery/, "discovery+", null, "#232C8E"],
+    [/iplayer|bbc/, "BBC iPlayer", null, "#FF4E98"],
+    [/geforce|nvidia/, "GeForce NOW", null, "#76B900"],
+    [/\.luna|amazonluna/, "Luna", null, "#7C4DFF"],
+    [/speedtest/, "Speedtest", null, "#1B5BE0"],
+    [/hot[.-]?tv|hotcable/, "HOT", null, "#E20714"],
+    [/nana10|10tv/, "נענע 10", null, "#00B4A0"],
+    [/sport5|sport-5/, "Sport 5", null, "#0033A0"],
+    [/music/, "מוסיקה", null, "#FA2D48"]
   ];
   var ID_SKIP = { com: 1, org: 1, net: 1, tizen: 1, samsung: 1, samsungtv: 1, www: 1, app: 1, apps: 1, tv: 1, mobi: 1, il: 1, co: 1, io: 1 };
 
@@ -225,18 +240,20 @@
     return null;
   }
 
-  /* returns {name, generic, risky} - risky=true when the TV did not name the
-     app itself and it is not in the curated map: it may be a hidden Samsung
-     system app, so opening it needs a confirming second press. */
+  /* Closed allowlist: an app may be OPENED only when it matches the curated
+     map of verified ordinary apps (KNOWN_APPS). Everything else - hidden
+     Samsung system entries, store apps the TV calls "App", and apps the TV
+     names but nobody reviewed - stays visible but does not open. Adding an
+     app = adding one reviewed line to KNOWN_APPS. */
   function resolveName(a) {
-    var n = String(a.name || "").trim();
-    if (n && n.toLowerCase() !== "app") return { name: n, generic: false, risky: false };
     var known = knownApp(a);
-    if (known) return { name: known[1], generic: false, risky: false };
+    if (known) return { name: known[1], generic: false, allowed: true };
+    var n = String(a.name || "").trim();
+    if (n && n.toLowerCase() !== "app") return { name: n, generic: false, allowed: false };
     var fromId = nameFromId(a.id);
-    if (fromId) return { name: fromId, generic: false, risky: true };
+    if (fromId) return { name: fromId, generic: false, allowed: false };
     var digits = String(a.id).replace(/[^0-9]/g, "");
-    return { name: "אפליקציה " + (digits ? digits.slice(-4) : pkgOf(a.id)), generic: true, risky: true };
+    return { name: "אפליקציה " + (digits ? digits.slice(-4) : pkgOf(a.id)), generic: true, allowed: false };
   }
 
   /* icon candidates, best first: the registry path, Samsung's Smart Hub
@@ -559,24 +576,17 @@
     } catch (e) { plain(); }
   }
 
-  /* אפליקציות מערכת מוסתרות יכולות להיכנס למסכי בדיקה של הטלוויזיה.
-     פותחים אותן רק אחרי לחיצת אישור שנייה תוך 6 שניות. */
-  var confirmId = "", confirmUntil = 0;
+  /* חסימה ברמת הקוד: נפתחות רק אפליקציות מהרשימה הסגורה (KNOWN_APPS).
+     אין דרך עקיפה - לא מהאריח, לא מהחיפוש, לא מכפתור אחר. */
   function openApp(id) {
     var app = appById(id);
     if (!HAS_TIZEN) {
       announce(bidi(app ? app.name : id) + " - תצוגה מקדימה בלבד");
       return;
     }
-    if (app && app.risky) {
-      var now = Date.now();
-      if (confirmId !== id || now > confirmUntil) {
-        confirmId = id;
-        confirmUntil = now + 6000;
-        announce(bidi(app.name) + " - אפליקציית מערכת. ייתכן שאינה מיועדת לפתיחה. לפתיחה בכל זאת, לחץ שוב תוך 6 שניות.");
-        return;
-      }
-      confirmId = "";
+    if (!app || !app.allowed) {
+      announce(bidi(app ? app.name : id) + " - אפליקציה לא מאומתת. היא מוצגת, אבל לא נפתחת מכאן.");
+      return;
     }
     launching = true;
     rememberLaunched(id);
@@ -858,6 +868,7 @@
     hiddenIds().forEach(function (id) { hidden[id] = true; });
     var filtered = target.filter(function (a) { return !hidden[a.id]; });
     filtered.sort(function (a, b) {
+      if (!!a.allowed !== !!b.allowed) return a.allowed ? -1 : 1;
       if (!!a.generic !== !!b.generic) return a.generic ? 1 : -1;
       return String(a.name).localeCompare(String(b.name), "he");
     });
@@ -880,7 +891,7 @@
             installedIds[a.id] = true;
             if (a.show && a.id !== APP_ID) {
               var resolved = resolveName(a);
-              raw.push({ id: a.id, name: resolved.name, iconPath: a.iconPath || "", generic: resolved.generic, risky: resolved.risky });
+              raw.push({ id: a.id, name: resolved.name, iconPath: a.iconPath || "", generic: resolved.generic, allowed: resolved.allowed });
             }
           }
         });
