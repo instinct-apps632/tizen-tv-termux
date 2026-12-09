@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920">
+<title>מסך הבית שלי</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="wall" aria-hidden="true"></div>
+  <div id="scrim" aria-hidden="true"></div>
+
+  <header id="topbar">
+    <div id="clock-block">
+      <div id="clock">--:--</div>
+      <div id="date"></div>
+    </div>
+    <div id="greeting"></div>
+  </header>
+
+  <main id="stage">
+    <div id="focus-name" role="status"></div>
+    <nav id="dock" aria-label="האפליקציות שלי"></nav>
+  </main>
+
+  <div id="announcer" class="visually-hidden" aria-live="polite"></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
