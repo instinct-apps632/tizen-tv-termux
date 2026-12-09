@@ -1,5 +1,5 @@
 /* מסך הבית שלי - מסך בית בסגנון Smart Hub של Tizen 9.
- * שורת אפליקציות, מסך כל האפליקציות, חיפוש, וסרגל עליון עם קיצורים.
+ * שורת אפליקציות, מסך כל האפליקציות, חיפוש, וסרגל עליון.
  * מנגנון החזרה: שירות רקע (service/watch.js) + מעקב מקומי, בלי root,
  * בלי שינוי מערכת. הסרה של האפליקציה מחזירה את הטלוויזיה למצבה הקודם. */
 (function () {
@@ -24,14 +24,6 @@
   var MONTHS = ["בינואר", "בפברואר", "במרץ", "באפריל", "במאי", "ביוני",
                 "ביולי", "באוגוסט", "בספטמבר", "באוקטובר", "בנובמבר", "בדצמבר"];
 
-  /* מזהים של מסכי מערכת; נבדקים מול מה שבאמת מותקן בטלוויזיה. */
-  var SETTINGS_IDS = ["org.tizen.menu", "com.samsung.tv.setting", "com.samsung.tv.settings",
-                      "org.tizen.settings", "com.samsung.tv.quicksettings"];
-  var SOURCE_IDS = ["org.tizen.tv-viewer", "com.samsung.tv.source", "com.samsung.tv.sources"];
-  var SAMSUNG_HOME_IDS = ["com.samsung.tv.coba.newhome", "com.samsung.tv.home",
-                          "com.samsung.tv.homescreen", "org.tizen.homescreen",
-                          "com.samsung.tv.smarthub"];
-
   var BRAND_COLORS = {
     youtube: "#FF0033", netflix: "#B20710", "prime video": "#00A8E1",
     "apple tv": "#2b2b30", spotify: "#1DB954", xbox: "#107C10",
@@ -54,10 +46,7 @@
   var BAR_ITEMS = [
     { key: "tab-home", label: "בית", tab: true },
     { key: "tab-apps", label: "אפליקציות", tab: true },
-    { key: "search", label: "חיפוש" },
-    { key: "settings", label: "הגדרות" },
-    { key: "source", label: "מקורות" },
-    { key: "samsung", label: "Smart Hub של סמסונג" }
+    { key: "search", label: "חיפוש" }
   ];
 
   var KBD_ROWS = [
@@ -113,8 +102,9 @@
     saveList(RECENCY_KEY, r.slice(0, 50));
   }
   function hiddenIds() { return loadList(HIDDEN_KEY); }
+  /* שירות הרקע כבוי כברירת מחדל; נדלק רק כשהוא מדליק אותו בעצמו מהאריח */
   function serviceOff() {
-    try { return localStorage.getItem(SERVICE_KEY) === "1"; } catch (e) { return false; }
+    try { return localStorage.getItem(SERVICE_KEY) !== "on"; } catch (e) { return true; }
   }
 
   /* ---------- clock, greeting ---------- */
@@ -171,11 +161,11 @@
      On Tizen 9 (DU7100) getAppsInfo returns name:"App" for most Samsung
      store/system apps, so the real name is resolved from the app id:
      an exact-match curated table first, then a cleaned id segment. */
-  /* Closed allowlist - EXACT matches only, no patterns or substrings.
-     An app may be OPENED only when its id exactly equals one of the reviewed
-     ids here, or (when the TV reports a real name) its whole name exactly
-     equals one of the reviewed names. A lookalike id or name never matches.
-     Adding an app = adding one reviewed entry with its exact ids/names. */
+  /* Closed allowlist - LAUNCH by exact verified id only, nothing else.
+     The names lists are used ONLY to label tiles on screen; a matching name
+     never makes an app openable. An app whose id is not listed here stays
+     visible but cannot be opened from here - even if its name is identical
+     to an approved app. Adding an app = adding its reviewed exact id. */
   var KNOWN_APPS = [
     { ids: ["3201907018807", "org.tizen.netflix-app"], names: ["netflix"], label: "Netflix", icon: "3201907018807", color: "#E50914" },
     { ids: ["111299001912", "9ur5izdkqv.tizenyoutube"], names: ["youtube"], label: "YouTube", icon: "111299001912", color: "#FF0000" },
@@ -227,14 +217,22 @@
 
   function pkgOf(id) { return String(id).split(".")[0]; }
 
-  function knownApp(app) {
-    var id = String(app.id || "").toLowerCase();
-    var name = String(app.name || "").trim().toLowerCase();
-    if (name === "app") name = ""; /* Tizen 9 generic placeholder, not a name */
+  /* launch verification: exact id only */
+  function knownById(id) {
+    id = String(id || "").toLowerCase();
+    if (!id) return null;
     for (var i = 0; i < KNOWN_APPS.length; i++) {
-      var k = KNOWN_APPS[i];
-      if (id && k.ids.indexOf(id) >= 0) return k;
-      if (name && k.names.indexOf(name) >= 0) return k;
+      if (KNOWN_APPS[i].ids.indexOf(id) >= 0) return KNOWN_APPS[i];
+    }
+    return null;
+  }
+
+  /* display label only - never used for launch decisions */
+  function knownByName(name) {
+    name = String(name || "").trim().toLowerCase();
+    if (!name || name === "app") return null;
+    for (var i = 0; i < KNOWN_APPS.length; i++) {
+      if (KNOWN_APPS[i].names.indexOf(name) >= 0) return KNOWN_APPS[i];
     }
     return null;
   }
@@ -259,8 +257,10 @@
      names but nobody reviewed - stays visible but does not open. Adding an
      app = adding one reviewed line to KNOWN_APPS. */
   function resolveName(a) {
-    var known = knownApp(a);
-    if (known) return { name: known.label, generic: false, allowed: true };
+    var byId = knownById(a.id);
+    if (byId) return { name: byId.label, generic: false, allowed: true };
+    var byName = knownByName(a.name);
+    if (byName) return { name: byName.label, generic: false, allowed: false };
     var n = String(a.name || "").trim();
     if (n && n.toLowerCase() !== "app") return { name: n, generic: false, allowed: false };
     var fromId = nameFromId(a.id);
@@ -269,24 +269,13 @@
     return { name: "אפליקציה " + (digits ? digits.slice(-4) : pkgOf(a.id)), generic: true, allowed: false };
   }
 
-  /* Reviewed system shortcuts: the fixed id lists behind the three bar tiles
-     he asked for (Settings, Sources, Samsung Home). Fixed constants, not user
-     data - and even they launch only through the checkpoint below. */
-  var SHORTCUT_IDS = {};
-  SETTINGS_IDS.concat(SOURCE_IDS, SAMSUNG_HOME_IDS).forEach(function (id) {
-    SHORTCUT_IDS[String(id).toLowerCase()] = true;
-  });
-
   /* The single launch checkpoint. EVERY path that starts another app goes
-     through here: grid/search tiles (openApp) and bar shortcuts
-     (tryLaunchCandidates). A grid app launches only when the closed
-     allowlist verified it; a shortcut launches only when its id is one of
-     the reviewed constants. Anything else is blocked at code level. */
+     through here. Only an app whose exact id is in the closed allowlist
+     launches; there are no shortcut exceptions. */
   function isLaunchAllowed(id) {
     if (!id) return false;
     var app = appById(id);
-    if (app) return !!app.allowed;
-    return !!SHORTCUT_IDS[String(id).toLowerCase()];
+    return !!(app && app.allowed);
   }
 
   /* icon candidates, best first: the registry path, Samsung's Smart Hub
@@ -295,7 +284,7 @@
     var out = [];
     function add(p) { if (p && out.indexOf(p) === -1) out.push(p); }
     add(a.iconPath);
-    var known = knownApp(a);
+    var known = knownById(a.id) || knownByName(a.name);
     if (known && known.icon) add("/opt/share/webappservice/apps_icon/all/" + known.icon + "/304x304.png");
     var pkg = pkgOf(a.id);
     if (pkg && !ID_SKIP[pkg.toLowerCase()]) add("/opt/share/webappservice/apps_icon/all/" + pkg + "/304x304.png");
@@ -635,42 +624,11 @@
     });
   }
 
-  /* ניסיון פתיחה לפי רשימת מועמדים (הגדרות, מקורות) */
-  function tryLaunchCandidates(ids, failMsg, done) {
-    if (!HAS_TIZEN) { announce("תצוגה מקדימה בלבד"); return; }
-    var i = 0;
-    function attempt() {
-      if (i >= ids.length) { announce(failMsg); if (done) done(false); return; }
-      var id = ids[i++];
-      if (!isLaunchAllowed(id)) { attempt(); return; } /* אותו סף בדיקה כמו האריחים */
-      try {
-        tizen.application.launch(id, function () { if (done) done(true); }, function () { attempt(); });
-      } catch (e) { attempt(); }
-    }
-    /* מעדיפים מזהה שבאמת מותקן, אם יודעים */
-    var known = ids.filter(function (id) { return installedIds[id]; });
-    ids = known.length ? known : ids;
-    attempt();
-  }
-
-  function openSamsungHome() {
-    tellHelper({ cmd: "pause", seconds: 180 });
-    announce("מעבר למסך של סמסונג ל-3 דקות. אם לא נפתח, לחץ על כפתור הבית בשלט.");
-    tryLaunchCandidates(SAMSUNG_HOME_IDS, "לחץ על כפתור הבית בשלט כדי לפתוח את מסך סמסונג.");
-  }
-
   /* ---------- actions on bar items ---------- */
   function activateBar(item) {
     if (item.key === "tab-home") { showView("home"); zone = "main"; announceDock(); }
     else if (item.key === "tab-apps") { showView("apps"); zone = "main"; announceGrid(); }
     else if (item.key === "search") { prevView = view; showView("search"); zone = "main"; searchZone = "kbd"; }
-    else if (item.key === "settings") {
-      tryLaunchCandidates(SETTINGS_IDS, "לא נמצאה אפליקציית הגדרות שאפשר לפתוח מכאן.");
-    }
-    else if (item.key === "source") {
-      tryLaunchCandidates(SOURCE_IDS, "מעבר מקורות לא זמין מאפליקציה צדדית. השתמש בכפתור המקורות בשלט.");
-    }
-    else if (item.key === "samsung") { openSamsungHome(); }
   }
 
   /* ---------- announcements ---------- */
@@ -706,8 +664,12 @@
   }
   function toggleService() {
     var off = !serviceOff();
-    try { localStorage.setItem(SERVICE_KEY, off ? "1" : "0"); } catch (e) {}
+    try {
+      if (off) localStorage.removeItem(SERVICE_KEY);
+      else localStorage.setItem(SERVICE_KEY, "on");
+    } catch (e) {}
     if (off) {
+      stopPageWatch();
       tellHelper({ cmd: "off" });
       announce("שירות חזרה הביתה כבוי לגמרי. כשאפליקציה נסגרת, מסך הבית לא יחזור לבד. הקשה נוספת על האריח מדליקה אותו מחדש.");
     } else {
@@ -925,7 +887,7 @@
       launching = false;
       stopPageWatch();
       tellHelper({ cmd: "stop" });
-      tellHelper({ cmd: "guard", shown: shownIds().join(",") });
+      if (!serviceOff()) tellHelper({ cmd: "guard", shown: shownIds().join(",") });
       showView("home");
       tickClock();
     }
@@ -984,7 +946,7 @@
     renderKbd();
     announceDock();
     if (serviceOff()) tellHelper({ cmd: "off" });
-    else tellHelper({ cmd: "guard", shown: shownIds().join(",") });
+    else { tellHelper({ cmd: "on" }); tellHelper({ cmd: "guard", shown: shownIds().join(",") }); }
   }
 
   /* ---------- boot ---------- */
