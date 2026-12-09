@@ -104,33 +104,46 @@ class TestSafetyAudit(unittest.TestCase):
         self.assertNotIn("confirmUntil", js)
         self.assertNotIn("confirmId", js)
 
-    def test_allowlist_is_exact_match_only(self):
+    def test_allowlist_is_exact_id_only(self):
         js = self._app_js()
         table = js[js.index("var KNOWN_APPS"):js.index("var ID_SKIP")]
-        matcher = js[js.index("function knownApp"):js.index("function nameFromId")]
-        # no regular expressions in the table, none in the matcher
+        # no regular expressions in the table
         self.assertNotIn("/", table.replace('"', ""))
-        self.assertNotIn(".test(", matcher)
-        # exact membership only: indexOf used solely for exact array membership
-        self.assertNotIn("indexOf(", matcher.replace("k.ids.indexOf(id)", "").replace("k.names.indexOf(name)", "").replace("KNOWN_APPS.length", ""))
-        self.assertIn("ids:", js)   # exact id lists
-        self.assertIn("names:", js) # exact whole-name lists
+        # launch matching is exact id membership, nothing else
+        by_id = js[js.index("function knownById"):js.index("function knownByName")]
+        self.assertNotIn(".test(", by_id)
+        self.assertNotIn("names", by_id)
+        # a name match never grants launch: allowed:true only via the id branch
+        self.assertIn("if (byId) return { name: byId.label, generic: false, allowed: true };", js)
+        self.assertIn("if (byName) return { name: byName.label, generic: false, allowed: false };", js)
+        self.assertEqual(js.count("allowed: true"), 1)
+
+    def test_no_system_shortcuts(self):
+        js = self._app_js()
+        for gone in ("tryLaunchCandidates", "SHORTCUT_IDS", "SETTINGS_IDS",
+                     "SOURCE_IDS", "SAMSUNG_HOME_IDS", "openSamsungHome"):
+            self.assertNotIn(gone, js)
 
     def test_single_launch_checkpoint(self):
         js = self._app_js()
-        # one checkpoint, used by both launch paths
         self.assertIn("function isLaunchAllowed(id)", js)
-        open_app = js[js.index("function openApp(id)"):js.index("function tryLaunchCandidates")]
+        open_app = js[js.index("function openApp(id)"):js.index("/* ---------- actions on bar items")]
         self.assertIn("isLaunchAllowed(id)", open_app)
-        candidates = js[js.index("function tryLaunchCandidates"):]
-        self.assertIn("isLaunchAllowed(id)", candidates)
 
-    def test_service_has_full_off_switch(self):
+    def test_service_off_by_default_and_cancels_pending(self):
         app = self._app_js()
         watch = self._watch_js()
         self.assertIn("home.serviceOff", app)
-        self.assertIn('cmd === \'off\'', watch)
+        # app side: off unless he explicitly switched it on
+        self.assertIn('getItem(SERVICE_KEY) !== "on"', app)
+        # service side: starts off, watch/away ignored while off
+        self.assertIn("off: true", watch)
+        self.assertIn("service is off; not watching", watch)
+        self.assertIn("cmd === 'off'", watch)
         self.assertIn("guard.off", watch)
+        # off cancels pending timers/actions
+        self.assertIn("clearInterval(guard.timer)", watch)
+        self.assertIn("guard.force = false;", watch)
         # the tick must treat a running AND visible app as on-screen
         self.assertIn("if (state.visible)", watch)
 
