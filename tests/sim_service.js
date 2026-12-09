@@ -47,7 +47,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function main() {
   await new Promise(r => tv.listen(8001, '127.0.0.1', r));
-  const service = require('/home/sandbox/projects/tizen-tv-termux/homeapp/service/watch.js');
+  const service = require(require('path').join(__dirname, '..', 'homeapp', 'service', 'watch.js'));
   service.onStart();
   await sleep(100);
 
@@ -64,6 +64,15 @@ async function main() {
   state['com.netflix.app'] = { running: false, visible: false };
   await sleep(2600);
   check('app close brings home back', launchesHome() > before);
+
+  // 1b. watched app running AND visible the whole time -> home must stay away
+  await postCmd('watch', { app: 'com.netflix.app', shown: 'com.netflix.app' });
+  state['com.netflix.app'] = { running: true, visible: true };
+  const beforeVisible = launchesHome();
+  await sleep(3200);
+  check('visible app never triggers comeback', launchesHome() === beforeVisible);
+  state['com.netflix.app'] = { running: false, visible: false };
+  await sleep(2600);
 
   // 2. guard: Samsung home visible while our home is away -> home launches
   const before2 = launchesHome();
@@ -85,6 +94,24 @@ async function main() {
   const before4 = launchesHome();
   await sleep(2000);
   check('no launch while home is showing', launchesHome() === before4);
+
+  // 5. off/on switch. 'on' first (also clears the test-3 pause) so the
+  // guard is provably live; then 'off' must silence it despite the same
+  // conditions that just made it fire; then 'on' resumes it.
+  await postCmd('on', {});
+  state['com.samsung.tv.coba.newhome'] = { running: true, visible: true };
+  state['InstHome01.Home'] = { running: true, visible: false };
+  await postCmd('away', {});
+  const beforeOn = launchesHome();
+  await sleep(2200);
+  check('on switch resumes the guard', launchesHome() > beforeOn);
+  await postCmd('off', {});
+  state['com.samsung.tv.coba.newhome'] = { running: true, visible: true };
+  state['InstHome01.Home'] = { running: true, visible: false };
+  await postCmd('away', {});
+  const beforeOff = launchesHome();
+  await sleep(2200);
+  check('off switch stops the guard completely', launchesHome() === beforeOff);
 
   service.onExit();
   tv.close();
