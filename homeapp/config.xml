@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://instinct.local/home" version="2.0.4" viewmodes="maximized">
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://instinct.local/home" version="2.0.5" viewmodes="maximized">
   <!-- גישת רשת מצומצמת לשירותים המקומיים של הטלוויזיה בלבד: סטטוס (8001) וה-helper (8131) -->
   <access origin="http://127.0.0.1:8001" subdomains="false"/>
   <access origin="http://127.0.0.1:8131" subdomains="false"/>
