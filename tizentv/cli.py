@@ -267,9 +267,12 @@ def do_install(cfg):
     try:
         say("מעלה ומתקין. לא לכבות את הטלוויזיה...")
 
+        last_pct = [-1]
+
         def progress(sent, total):
             pct = int(sent * 100 / total) if total else 0
-            if pct % 25 == 0:
+            if pct % 25 == 0 and pct != last_pct[0]:
+                last_pct[0] = pct
                 say(f"הועלו {pct} אחוז")
 
         app_id = install(client, install_path, progress=progress)
