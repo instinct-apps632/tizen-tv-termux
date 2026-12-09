@@ -1,9 +1,9 @@
 #!/bin/sh
-# התקנת כלי Tizen לטלוויזיה - גרסה v1.4.1
-# הרצה: curl -sL https://raw.githubusercontent.com/instinct-apps632/tizen-tv-termux/v1.4.1/termux-setup.sh | bash
+# התקנת כלי Tizen לטלוויזיה - גרסה v1.4.2
+# הרצה: curl -sL https://raw.githubusercontent.com/instinct-apps632/tizen-tv-termux/v1.4.2/termux-setup.sh | bash
 set -e
 
-VERSION="v1.4.1"
+VERSION="v1.4.2"
 REPO="https://github.com/instinct-apps632/tizen-tv-termux.git"
 BASE="$HOME/.tizen-tv-termux"
 
