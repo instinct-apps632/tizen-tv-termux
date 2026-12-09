@@ -182,7 +182,8 @@ var HOME_CANDIDATES = ['com.samsung.tv.coba.newhome', 'com.samsung.tv.home', 'co
 var KNOWN_SYSTEM = ['org.tizen.tv-viewer', 'org.tizen.menu'];
 var BOOT_SOURCES = ['org.tizen.tv-viewer', 'HEPsqFNie0.tvplusstandalone'];
 var BOOT_WINDOW_MS = 4 * 60 * 1000;
-var guard = { off: false, shown: [], pausedUntil: 0, busy: false, lastSeen: '', wasAway: false, lastSweep: 0, force: false,
+/* כבוי כברירת מחדל: לא עושה כלום עד שמסך הבית מדליק אותו במפורש */
+var guard = { off: true, shown: [], pausedUntil: 0, busy: false, lastSeen: '', wasAway: false, lastSweep: 0, force: false,
   timer: null, homeSeen: false, bootDone: false, lastBootTry: 0, since: Date.now(), lastTick: 0 };
 
 function guardTick() {
@@ -256,6 +257,7 @@ function unique(list) {
 
 function handle(cmd, params) {
   if (cmd === 'watch' && params.app) {
+    if (guard.off) { log('service is off; not watching ' + params.app); return; }
     if (params.shown) guard.shown = params.shown.split(',');
     start(params.app, (params.shown || '').split(','));
   } else if (cmd === 'stop') {
@@ -265,17 +267,24 @@ function handle(cmd, params) {
     log('standing guard for ' + guard.shown.length + ' apps');
   } else if (cmd === 'off') {
     guard.off = true;
-    stop('service switched off');
-    log('return-home service switched OFF until it is switched on again');
+    stop('service switched off');           /* מבטל את טיימר המעקב */
+    if (guard.timer) { clearInterval(guard.timer); guard.timer = null; } /* מבטל את לולאת השמירה */
+    guard.force = false;                    /* away ממתין לא יורשת להדלקה הבאה */
+    guard.pausedUntil = 0;
+    guard.busy = false;
+    guard.lastSeen = '';
+    log('return-home service switched OFF; all pending actions cancelled');
   } else if (cmd === 'on') {
     guard.off = false;
     guard.pausedUntil = 0;
+    if (!guard.timer) guard.timer = setInterval(guardTick, 1000);
     log('return-home service switched on');
   } else if (cmd === 'pause') {
     var seconds = parseInt(params.seconds, 10) || 180;
     guard.pausedUntil = Date.now() + seconds * 1000;
     log('leaving Samsung screen alone for ' + seconds + ' s');
   } else if (cmd === 'away') {
+    if (guard.off) { log('service is off; ignoring away'); return; }
     guard.force = true;
     guardTick();
   } else if (cmd === 'state') {
@@ -322,13 +331,13 @@ module.exports = {
     startedAt = t.toDateString().slice(0, 10) + ' ' + t.toTimeString().slice(0, 8);
     log('started');
     try { server.listen(PORT, '127.0.0.1', function () { log('listening on 127.0.0.1:' + PORT); }); } catch (e) { log('listen threw: ' + e.message); }
-    guard.timer = setInterval(guardTick, 1000);
+    log('return-home service is OFF by default until the home app switches it on');
   },
   onRequest: function () {
     var req = readRequest();
     log('request: ' + (req.cmd || '?') + (req.app ? ' ' + req.app : ''));
     handle(req.cmd, req);
   },
-  onExit: function () { stop('helper exiting'); },
-  onStop: function () { stop('helper stopping'); }
+  onExit: function () { stop('helper exiting'); if (guard.timer) clearInterval(guard.timer); },
+  onStop: function () { stop('helper stopping'); if (guard.timer) clearInterval(guard.timer); }
 };
