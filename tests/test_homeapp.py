@@ -104,6 +104,41 @@ class TestSafetyAudit(unittest.TestCase):
         self.assertNotIn("confirmUntil", js)
         self.assertNotIn("confirmId", js)
 
+    def test_allowlist_is_exact_match_only(self):
+        js = self._app_js()
+        table = js[js.index("var KNOWN_APPS"):js.index("var ID_SKIP")]
+        matcher = js[js.index("function knownApp"):js.index("function nameFromId")]
+        # no regular expressions in the table, none in the matcher
+        self.assertNotIn("/", table.replace('"', ""))
+        self.assertNotIn(".test(", matcher)
+        # exact membership only: indexOf used solely for exact array membership
+        self.assertNotIn("indexOf(", matcher.replace("k.ids.indexOf(id)", "").replace("k.names.indexOf(name)", "").replace("KNOWN_APPS.length", ""))
+        self.assertIn("ids:", js)   # exact id lists
+        self.assertIn("names:", js) # exact whole-name lists
+
+    def test_single_launch_checkpoint(self):
+        js = self._app_js()
+        # one checkpoint, used by both launch paths
+        self.assertIn("function isLaunchAllowed(id)", js)
+        open_app = js[js.index("function openApp(id)"):js.index("function tryLaunchCandidates")]
+        self.assertIn("isLaunchAllowed(id)", open_app)
+        candidates = js[js.index("function tryLaunchCandidates"):]
+        self.assertIn("isLaunchAllowed(id)", candidates)
+
+    def test_service_has_full_off_switch(self):
+        app = self._app_js()
+        watch = self._watch_js()
+        self.assertIn("home.serviceOff", app)
+        self.assertIn('cmd === \'off\'', watch)
+        self.assertIn("guard.off", watch)
+        # the tick must treat a running AND visible app as on-screen
+        self.assertIn("if (state.visible)", watch)
+
+    def test_sims_have_no_absolute_paths(self):
+        for name in ("sim_service.js", "sim_allowlist.js"):
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), encoding="utf-8") as fh:
+                self.assertNotIn("/home/", fh.read(), name)
+
     def test_only_curated_apps_are_allowed(self):
         js = self._app_js()
         # allowed:true appears exactly once - on the curated-map branch
