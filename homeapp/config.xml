@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://instinct.local/home" version="2.0.0" viewmodes="maximized">
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://instinct.local/home" version="2.0.1" viewmodes="maximized">
   <!-- מאפשר לשאול את שירות הסטטוס המקומי של הטלוויזיה (127.0.0.1) אילו אפליקציות רצות -->
   <access origin="*" subdomains="true"/>
   <tizen:application id="InstHome01.Home" package="InstHome01" required_version="2.3"/>
