@@ -17,6 +17,8 @@
 
   var ALL_TILE = "__all__";
   var HIDDEN_TILE = "__hidden__";
+  var SERVICE_TILE = "__service__";
+  var SERVICE_KEY = "home.serviceOff";
 
   var WEEKDAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
   var MONTHS = ["בינואר", "בפברואר", "במרץ", "באפריל", "במאי", "ביוני",
@@ -111,6 +113,9 @@
     saveList(RECENCY_KEY, r.slice(0, 50));
   }
   function hiddenIds() { return loadList(HIDDEN_KEY); }
+  function serviceOff() {
+    try { return localStorage.getItem(SERVICE_KEY) === "1"; } catch (e) { return false; }
+  }
 
   /* ---------- clock, greeting ---------- */
   function pad(n) { return n < 10 ? "0" + n : "" + n; }
@@ -165,63 +170,71 @@
   /* ---------- name & icon resolution ----------
      On Tizen 9 (DU7100) getAppsInfo returns name:"App" for most Samsung
      store/system apps, so the real name is resolved from the app id:
-     a curated substring map first, then a cleaned id segment. */
+     an exact-match curated table first, then a cleaned id segment. */
+  /* Closed allowlist - EXACT matches only, no patterns or substrings.
+     An app may be OPENED only when its id exactly equals one of the reviewed
+     ids here, or (when the TV reports a real name) its whole name exactly
+     equals one of the reviewed names. A lookalike id or name never matches.
+     Adding an app = adding one reviewed entry with its exact ids/names. */
   var KNOWN_APPS = [
-    [/netflix|3201907018807/, "Netflix", "3201907018807", "#E50914"],
-    [/youtube|111299001912/, "YouTube", "111299001912", "#FF0000"],
-    [/primevideo|amazon|3201910019365/, "prime video", "3201910019365", "#00A8E1"],
-    [/disney/, "Disney+", null, "#113CCF"],
-    [/appletv|apple\.tv|3201807016590/, "Apple TV", null, "#000000"],
-    [/smartthings/, "SmartThings", null, "#0AAA8A"],
-    [/spotify/, "Spotify", null, "#1DB954"],
-    [/tiktok/, "TikTok", null, "#000000"],
-    [/browser|internet|3202010022079/, "דפדפן", "3202010022079", "#35A4EF"],
-    [/sting/, "STING+", null, "#7B2FF7"],
-    [/freetv|free\.tv/, "FreeTV", null, "#00B2A9"],
-    [/hulu/, "Hulu", null, "#1CE783"],
-    [/(^|[^a-z])hbo|hbomax|wbd\./, "Max", null, "#5822B4"],
-    [/paramount/, "Paramount+", null, "#0064FF"],
-    [/twitch/, "Twitch", null, "#9146FF"],
-    [/plex/, "Plex", null, "#E5A00D"],
-    [/kodi/, "Kodi", null, "#2D7DB2"],
-    [/vlc/, "VLC", null, "#FF7F00"],
-    [/deezer/, "Deezer", null, "#A238FF"],
-    [/tunein/, "TuneIn", null, "#1C203C"],
-    [/i24/, "i24NEWS", null, "#B59A5B"],
-    [/mako|keshet/, "קשת 12", null, "#FF6A00"],
-    [/reshet/, "רשת 13", null, "#00C8C8"],
-    [/(^|[^a-z])kan/, "כאן 11", null, "#E53935"],
-    [/cellcom/, "Cellcom tv", null, "#008FD7"],
-    [/partner/, "Partner TV", null, "#FF5A00"],
-    [/yesstv|yesplus/, "yes+", null, "#FFDD00"],
-    [/xbox|gamepass/, "Xbox", null, "#107C10"],
-    [/(^|[^a-z])steam/, "Steam Link", null, "#171A21"],
-    [/gallery/, "גלריה", null, "#8E8E93"],
-    [/settings/, "הגדרות", null, "#8E8E93"],
-    [/crunchyroll/, "Crunchyroll", null, "#F47521"],
-    [/dazn/, "DAZN", null, "#0C161B"],
-    [/espn/, "ESPN", null, "#D00000"],
-    [/peacock/, "Peacock", null, "#000000"],
-    [/tubi/, "Tubi", null, "#7408E3"],
-    [/pluto/, "Pluto TV", null, "#FFE600"],
-    [/discovery/, "discovery+", null, "#232C8E"],
-    [/iplayer|bbc/, "BBC iPlayer", null, "#FF4E98"],
-    [/geforce|nvidia/, "GeForce NOW", null, "#76B900"],
-    [/\.luna|amazonluna/, "Luna", null, "#7C4DFF"],
-    [/speedtest/, "Speedtest", null, "#1B5BE0"],
-    [/hot[.-]?tv|hotcable/, "HOT", null, "#E20714"],
-    [/nana10|10tv/, "נענע 10", null, "#00B4A0"],
-    [/sport5|sport-5/, "Sport 5", null, "#0033A0"],
-    [/music/, "מוסיקה", null, "#FA2D48"]
+    { ids: ["3201907018807", "org.tizen.netflix-app"], names: ["netflix"], label: "Netflix", icon: "3201907018807", color: "#E50914" },
+    { ids: ["111299001912", "9ur5izdkqv.tizenyoutube"], names: ["youtube"], label: "YouTube", icon: "111299001912", color: "#FF0000" },
+    { ids: ["3201910019365"], names: ["prime video", "amazon prime video"], label: "prime video", icon: "3201910019365", color: "#00A8E1" },
+    { ids: [], names: ["disney+", "disney plus"], label: "Disney+", icon: null, color: "#113CCF" },
+    { ids: ["3201807016590"], names: ["apple tv"], label: "Apple TV", icon: "3201807016590", color: "#000000" },
+    { ids: [], names: ["smartthings"], label: "SmartThings", icon: null, color: "#0AAA8A" },
+    { ids: [], names: ["spotify"], label: "Spotify", icon: null, color: "#1DB954" },
+    { ids: [], names: ["tiktok"], label: "TikTok", icon: null, color: "#000000" },
+    { ids: ["3202010022079", "org.tizen.browser"], names: ["internet", "browser", "web browser", "דפדפן"], label: "דפדפן", icon: "3202010022079", color: "#35A4EF" },
+    { ids: [], names: ["sting+", "sting"], label: "STING+", icon: null, color: "#7B2FF7" },
+    { ids: [], names: ["freetv", "free tv", "free.tv"], label: "FreeTV", icon: null, color: "#00B2A9" },
+    { ids: [], names: ["hulu"], label: "Hulu", icon: null, color: "#1CE783" },
+    { ids: [], names: ["max", "hbo max"], label: "Max", icon: null, color: "#5822B4" },
+    { ids: [], names: ["paramount+", "paramount plus"], label: "Paramount+", icon: null, color: "#0064FF" },
+    { ids: [], names: ["twitch"], label: "Twitch", icon: null, color: "#9146FF" },
+    { ids: [], names: ["plex"], label: "Plex", icon: null, color: "#E5A00D" },
+    { ids: [], names: ["kodi"], label: "Kodi", icon: null, color: "#2D7DB2" },
+    { ids: [], names: ["vlc"], label: "VLC", icon: null, color: "#FF7F00" },
+    { ids: [], names: ["deezer"], label: "Deezer", icon: null, color: "#A238FF" },
+    { ids: [], names: ["tunein", "tunein radio"], label: "TuneIn", icon: null, color: "#1C203C" },
+    { ids: [], names: ["i24news", "i24 news"], label: "i24NEWS", icon: null, color: "#B59A5B" },
+    { ids: [], names: ["קשת 12", "keshet 12", "keshet12", "mako"], label: "קשת 12", icon: null, color: "#FF6A00" },
+    { ids: [], names: ["רשת 13", "reshet 13", "reshet13"], label: "רשת 13", icon: null, color: "#00C8C8" },
+    { ids: [], names: ["כאן 11", "kan 11", "kan11"], label: "כאן 11", icon: null, color: "#E53935" },
+    { ids: [], names: ["cellcom tv", "cellcomtv"], label: "Cellcom tv", icon: null, color: "#008FD7" },
+    { ids: [], names: ["partner tv"], label: "Partner TV", icon: null, color: "#FF5A00" },
+    { ids: [], names: ["yes+", "yes plus", "yesstv"], label: "yes+", icon: null, color: "#FFDD00" },
+    { ids: [], names: ["xbox", "xbox game pass"], label: "Xbox", icon: null, color: "#107C10" },
+    { ids: [], names: ["steam link"], label: "Steam Link", icon: null, color: "#171A21" },
+    { ids: [], names: ["גלריה", "gallery"], label: "גלריה", icon: null, color: "#8E8E93" },
+    { ids: [], names: ["crunchyroll"], label: "Crunchyroll", icon: null, color: "#F47521" },
+    { ids: [], names: ["dazn"], label: "DAZN", icon: null, color: "#0C161B" },
+    { ids: [], names: ["espn"], label: "ESPN", icon: null, color: "#D00000" },
+    { ids: [], names: ["peacock"], label: "Peacock", icon: null, color: "#000000" },
+    { ids: [], names: ["tubi"], label: "Tubi", icon: null, color: "#7408E3" },
+    { ids: [], names: ["pluto tv"], label: "Pluto TV", icon: null, color: "#FFE600" },
+    { ids: [], names: ["discovery+", "discovery plus"], label: "discovery+", icon: null, color: "#232C8E" },
+    { ids: [], names: ["bbc iplayer", "iplayer"], label: "BBC iPlayer", icon: null, color: "#FF4E98" },
+    { ids: [], names: ["geforce now"], label: "GeForce NOW", icon: null, color: "#76B900" },
+    { ids: [], names: ["luna", "amazon luna"], label: "Luna", icon: null, color: "#7C4DFF" },
+    { ids: [], names: ["speedtest"], label: "Speedtest", icon: null, color: "#1B5BE0" },
+    { ids: [], names: ["hot", "hot tv"], label: "HOT", icon: null, color: "#E20714" },
+    { ids: [], names: ["נענע 10", "nana10", "nana 10"], label: "נענע 10", icon: null, color: "#00B4A0" },
+    { ids: [], names: ["sport 5", "sport5"], label: "Sport 5", icon: null, color: "#0033A0" },
+    { ids: [], names: ["מוסיקה", "music"], label: "מוסיקה", icon: null, color: "#FA2D48" }
   ];
   var ID_SKIP = { com: 1, org: 1, net: 1, tizen: 1, samsung: 1, samsungtv: 1, www: 1, app: 1, apps: 1, tv: 1, mobi: 1, il: 1, co: 1, io: 1 };
 
   function pkgOf(id) { return String(id).split(".")[0]; }
 
   function knownApp(app) {
-    var hay = (String(app.id) + " " + String(app.name || "")).toLowerCase();
+    var id = String(app.id || "").toLowerCase();
+    var name = String(app.name || "").trim().toLowerCase();
+    if (name === "app") name = ""; /* Tizen 9 generic placeholder, not a name */
     for (var i = 0; i < KNOWN_APPS.length; i++) {
-      if (KNOWN_APPS[i][0].test(hay)) return KNOWN_APPS[i];
+      var k = KNOWN_APPS[i];
+      if (id && k.ids.indexOf(id) >= 0) return k;
+      if (name && k.names.indexOf(name) >= 0) return k;
     }
     return null;
   }
@@ -247,13 +260,33 @@
      app = adding one reviewed line to KNOWN_APPS. */
   function resolveName(a) {
     var known = knownApp(a);
-    if (known) return { name: known[1], generic: false, allowed: true };
+    if (known) return { name: known.label, generic: false, allowed: true };
     var n = String(a.name || "").trim();
     if (n && n.toLowerCase() !== "app") return { name: n, generic: false, allowed: false };
     var fromId = nameFromId(a.id);
     if (fromId) return { name: fromId, generic: false, allowed: false };
     var digits = String(a.id).replace(/[^0-9]/g, "");
     return { name: "אפליקציה " + (digits ? digits.slice(-4) : pkgOf(a.id)), generic: true, allowed: false };
+  }
+
+  /* Reviewed system shortcuts: the fixed id lists behind the three bar tiles
+     he asked for (Settings, Sources, Samsung Home). Fixed constants, not user
+     data - and even they launch only through the checkpoint below. */
+  var SHORTCUT_IDS = {};
+  SETTINGS_IDS.concat(SOURCE_IDS, SAMSUNG_HOME_IDS).forEach(function (id) {
+    SHORTCUT_IDS[String(id).toLowerCase()] = true;
+  });
+
+  /* The single launch checkpoint. EVERY path that starts another app goes
+     through here: grid/search tiles (openApp) and bar shortcuts
+     (tryLaunchCandidates). A grid app launches only when the closed
+     allowlist verified it; a shortcut launches only when its id is one of
+     the reviewed constants. Anything else is blocked at code level. */
+  function isLaunchAllowed(id) {
+    if (!id) return false;
+    var app = appById(id);
+    if (app) return !!app.allowed;
+    return !!SHORTCUT_IDS[String(id).toLowerCase()];
   }
 
   /* icon candidates, best first: the registry path, Samsung's Smart Hub
@@ -263,7 +296,7 @@
     function add(p) { if (p && out.indexOf(p) === -1) out.push(p); }
     add(a.iconPath);
     var known = knownApp(a);
-    if (known && known[2]) add("/opt/share/webappservice/apps_icon/all/" + known[2] + "/304x304.png");
+    if (known && known.icon) add("/opt/share/webappservice/apps_icon/all/" + known.icon + "/304x304.png");
     var pkg = pkgOf(a.id);
     if (pkg && !ID_SKIP[pkg.toLowerCase()]) add("/opt/share/webappservice/apps_icon/all/" + pkg + "/304x304.png");
     return out;
@@ -388,7 +421,7 @@
     apps.forEach(function (app, i) {
       grid.appendChild(buildTile(app, i < 12, i));
     });
-    if (hidden.length) grid.appendChild(specialTile(HIDDEN_TILE, "אפליקציות מוסתרות"));
+    gridExtras().forEach(function (id) { grid.appendChild(specialTile(id, specialLabel(id))); });
     paintGridFocus();
   }
 
@@ -584,7 +617,7 @@
       announce(bidi(app ? app.name : id) + " - תצוגה מקדימה בלבד");
       return;
     }
-    if (!app || !app.allowed) {
+    if (!isLaunchAllowed(id)) {
       announce(bidi(app ? app.name : id) + " - אפליקציה לא מאומתת. היא מוצגת, אבל לא נפתחת מכאן.");
       return;
     }
@@ -609,6 +642,7 @@
     function attempt() {
       if (i >= ids.length) { announce(failMsg); if (done) done(false); return; }
       var id = ids[i++];
+      if (!isLaunchAllowed(id)) { attempt(); return; } /* אותו סף בדיקה כמו האריחים */
       try {
         tizen.application.launch(id, function () { if (done) done(true); }, function () { attempt(); });
       } catch (e) { attempt(); }
@@ -650,14 +684,48 @@
     announce(bidi(dockName(dockIds[dockIndex])) + ", " + (dockIndex + 1) + " מתוך " + dockIds.length);
   }
   function announceGrid() {
-    var total = apps.length + (hiddenIds().length ? 1 : 0);
-    var name = gridIndex < apps.length ? apps[gridIndex].name : "אפליקציות מוסתרות";
+    var total = apps.length + gridExtras().length;
+    var name = gridIndex < apps.length ? apps[gridIndex].name : specialLabel(gridSpecialId());
     announce(bidi(name) + ", " + (gridIndex + 1) + " מתוך " + total);
+  }
+
+  /* ---------- service off switch (full off, not a pause) ---------- */
+  function gridExtras() {
+    var ex = [];
+    if (hiddenIds().length) ex.push(HIDDEN_TILE);
+    ex.push(SERVICE_TILE);
+    return ex;
+  }
+  function specialLabel(id) {
+    if (id === HIDDEN_TILE) return "אפליקציות מוסתרות";
+    return serviceOff() ? "שירות חזרה הביתה: כבוי" : "שירות חזרה הביתה: פעיל";
+  }
+  function gridSpecialId() {
+    if (gridIndex < apps.length) return null;
+    return gridExtras()[gridIndex - apps.length] || null;
+  }
+  function toggleService() {
+    var off = !serviceOff();
+    try { localStorage.setItem(SERVICE_KEY, off ? "1" : "0"); } catch (e) {}
+    if (off) {
+      tellHelper({ cmd: "off" });
+      announce("שירות חזרה הביתה כבוי לגמרי. כשאפליקציה נסגרת, מסך הבית לא יחזור לבד. הקשה נוספת על האריח מדליקה אותו מחדש.");
+    } else {
+      tellHelper({ cmd: "on" });
+      tellHelper({ cmd: "guard", shown: shownIds().join(",") });
+      announce("שירות חזרה הביתה פעיל. כשאפליקציה נסגרת, מסך הבית חוזר.");
+    }
+    renderGrid();
   }
 
   /* ---------- hide / move ---------- */
   function hideFocusedGridApp() {
-    if (gridIndex >= apps.length) {
+    var sp = gridSpecialId();
+    if (sp === SERVICE_TILE) {
+      announce("זהו מתג שירות חזרה הביתה. הקשה קצרה מכבה או מדליקה אותו.");
+      return;
+    }
+    if (sp === HIDDEN_TILE) {
       var hidden = hiddenIds();
       saveList(HIDDEN_KEY, []);
       loadAppsInto(apps, true);
@@ -743,7 +811,8 @@
       else openApp(id);
     } else if (view === "apps") {
       if (gridIndex < apps.length) openApp(apps[gridIndex].id);
-      else hideFocusedGridApp();
+      else if (gridSpecialId() === HIDDEN_TILE) hideFocusedGridApp();
+      else toggleService();
     } else if (view === "search") {
       if (searchZone === "kbd") {
         var keyDef = KBD_ROWS[kbdRow][kbdCol];
@@ -914,7 +983,8 @@
     renderDock(true);
     renderKbd();
     announceDock();
-    tellHelper({ cmd: "guard", shown: shownIds().join(",") });
+    if (serviceOff()) tellHelper({ cmd: "off" });
+    else tellHelper({ cmd: "guard", shown: shownIds().join(",") });
   }
 
   /* ---------- boot ---------- */
