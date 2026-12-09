@@ -53,6 +53,26 @@ async function main() {
 
   const results = [];
   const check = (name, cond) => results.push([name, cond]);
+  const getLog = () => new Promise((resolve) => {
+    http.get('http://127.0.0.1:8131/log', (res) => {
+      let b = ''; res.on('data', c => b += c); res.on('end', () => resolve(JSON.parse(b)));
+    }).on('error', () => resolve({}));
+  });
+
+  // 0. service is OFF by default: watch is ignored, guard stays silent
+  await postCmd('watch', { app: 'com.netflix.app', shown: 'com.netflix.app' });
+  state['com.netflix.app'] = { running: true, visible: false };
+  state['InstHome01.Home'] = { running: true, visible: false };
+  state['com.samsung.tv.coba.newhome'] = { running: true, visible: true };
+  await postCmd('away', {});
+  const beforeDefault = launchesHome();
+  await sleep(2500);
+  check('off by default: watch ignored, guard silent', launchesHome() === beforeDefault);
+  check('off by default: /log reports off', (await getLog()).off === true);
+  state['com.netflix.app'] = { running: false, visible: false };
+  state['com.samsung.tv.coba.newhome'] = { running: true, visible: false };
+  await postCmd('on', {});
+  state['InstHome01.Home'] = { running: true, visible: true };
 
   // 1. watch an app that then closes -> home launches
   service.onRequest(); // no request data; harmless
@@ -108,10 +128,17 @@ async function main() {
   await postCmd('off', {});
   state['com.samsung.tv.coba.newhome'] = { running: true, visible: true };
   state['InstHome01.Home'] = { running: true, visible: false };
-  await postCmd('away', {});
+  await postCmd('away', {});   // a pending 'away' force must NOT survive the off switch
   const beforeOff = launchesHome();
   await sleep(2200);
   check('off switch stops the guard completely', launchesHome() === beforeOff);
+  check('off switch cancels pending actions', (await getLog()).off === true && (await getLog()).watching === '');
+  await postCmd('on', {});     // the queued 'away' from before must not fire now either
+  state['com.samsung.tv.coba.newhome'] = { running: true, visible: false };
+  state['InstHome01.Home'] = { running: true, visible: true };
+  const beforeReOn = launchesHome();
+  await sleep(2000);
+  check('no stale pending action after re-enabling', launchesHome() === beforeReOn);
 
   service.onExit();
   tv.close();
