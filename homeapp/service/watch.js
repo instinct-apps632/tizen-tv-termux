@@ -86,7 +86,7 @@ function start(appId, shown) {
 }
 
 function tick() {
-  if (!job || job.busy) return;
+  if (!job || job.busy || guard.off) return;
   if (Date.now() - job.started > MAX_WATCH_MS) { stop('too long'); return; }
   job.busy = true;
   appState(job.appId, function (state) {
@@ -97,6 +97,13 @@ function tick() {
         if (++job.stops < 2) return;
         log(job.appId + ' has closed');
         runningApps(function (ids) { if (job) settle(ids || []); });
+        return;
+      }
+      /* רץ וגם על המסך = הכל בסדר. בלי הבדיקה הזו כל שנייה של צפייה
+         נחשבה בטעות "ירד לרקע" ומסך הבית היה קופץ באמצע הסרטון. */
+      if (state.visible) {
+        job.seen = true;
+        if (job.hiddenSince) { job.hiddenSince = 0; log(job.appId + ' is on screen again'); }
         return;
       }
       if (!job.hiddenSince) { job.hiddenSince = Date.now(); log(job.appId + ' went to the background'); return; }
@@ -175,7 +182,7 @@ var HOME_CANDIDATES = ['com.samsung.tv.coba.newhome', 'com.samsung.tv.home', 'co
 var KNOWN_SYSTEM = ['org.tizen.tv-viewer', 'org.tizen.menu'];
 var BOOT_SOURCES = ['org.tizen.tv-viewer', 'HEPsqFNie0.tvplusstandalone'];
 var BOOT_WINDOW_MS = 4 * 60 * 1000;
-var guard = { shown: [], pausedUntil: 0, busy: false, lastSeen: '', wasAway: false, lastSweep: 0, force: false,
+var guard = { off: false, shown: [], pausedUntil: 0, busy: false, lastSeen: '', wasAway: false, lastSweep: 0, force: false,
   timer: null, homeSeen: false, bootDone: false, lastBootTry: 0, since: Date.now(), lastTick: 0 };
 
 function guardTick() {
@@ -187,6 +194,7 @@ function guardTick() {
     log('the TV woke up after ' + Math.round((now - guard.lastTick) / 60000) + ' min');
   }
   guard.lastTick = now;
+  if (guard.off) return;
   if (guard.busy) return;
   appState(HOME_APP, function (home) {
     var away = !!home && !home.visible;
@@ -255,6 +263,14 @@ function handle(cmd, params) {
   } else if (cmd === 'guard') {
     if (params.shown) guard.shown = params.shown.split(',');
     log('standing guard for ' + guard.shown.length + ' apps');
+  } else if (cmd === 'off') {
+    guard.off = true;
+    stop('service switched off');
+    log('return-home service switched OFF until it is switched on again');
+  } else if (cmd === 'on') {
+    guard.off = false;
+    guard.pausedUntil = 0;
+    log('return-home service switched on');
   } else if (cmd === 'pause') {
     var seconds = parseInt(params.seconds, 10) || 180;
     guard.pausedUntil = Date.now() + seconds * 1000;
@@ -287,10 +303,10 @@ var server = http.createServer(function (req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (path === 'log') {
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ watching: job ? job.appId : '', paused: Date.now() < guard.pausedUntil, since: startedAt, lines: lines }));
+    res.end(JSON.stringify({ watching: job ? job.appId : '', off: guard.off, paused: Date.now() < guard.pausedUntil, since: startedAt, lines: lines }));
     return;
   }
-  if (path === 'watch' || path === 'stop' || path === 'guard' || path === 'pause' || path === 'away' || path === 'state') {
+  if (path === 'watch' || path === 'stop' || path === 'guard' || path === 'pause' || path === 'away' || path === 'state' || path === 'off' || path === 'on') {
     handle(path, parsed.query);
     res.end('ok');
     return;
