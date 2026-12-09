@@ -1,13 +1,29 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://instinct.local/home" version="1.0.0" viewmodes="maximized">
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://instinct.local/home" version="2.0.0" viewmodes="maximized">
+  <!-- מאפשר לשאול את שירות הסטטוס המקומי של הטלוויזיה (127.0.0.1) אילו אפליקציות רצות -->
+  <access origin="*" subdomains="true"/>
   <tizen:application id="InstHome01.Home" package="InstHome01" required_version="2.3"/>
   <content src="index.html"/>
   <feature name="http://tizen.org/feature/screen.size.all"/>
+  <feature name="http://tizen.org/feature/web.service"/>
   <icon src="icon.png"/>
   <name>מסך הבית שלי</name>
+  <!-- שירות הרקע שמחזיר את מסך הבית כשאפליקציה שנפתחה ממנו יורדת מהמסך -->
+  <tizen:service id="InstHome01.HomeWatch" on-boot="true" auto-restart="true">
+    <tizen:content src="service/watch.js"/>
+    <tizen:name>HomeWatch</tizen:name>
+    <tizen:description>מחזיר את מסך הבית כשאפליקציה שנפתחה ממנו נסגרת.</tizen:description>
+  </tizen:service>
   <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
   <tizen:privilege name="http://tizen.org/privilege/application.info"/>
+  <tizen:privilege name="http://tizen.org/privilege/internet"/>
   <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
   <tizen:profile name="tv-samsung"/>
-  <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+  <!-- פתיחה של האפליקציה כשהיא כבר רצה מחזירה אותה למסך מיד, בלי טעינה מחדש -->
+  <tizen:app-control>
+    <tizen:src name="index.html" reload="disable"/>
+    <tizen:operation name="http://samsung.com/appcontrol/operation/eden_resume"/>
+  </tizen:app-control>
+  <!-- background-support: הסקריפט ממשיך לרוץ כשאפליקציה אחרת על המסך -->
+  <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="enable" encryption="disable" install-location="auto" hwkey-event="enable"/>
 </widget>
