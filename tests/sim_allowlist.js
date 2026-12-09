@@ -6,13 +6,12 @@
 const fs = require('fs');
 const src = fs.readFileSync(__dirname + '/../homeapp/js/app.js', 'utf8');
 
-// two slices: the reviewed shortcut id lists, then the resolver block
-// (KNOWN_APPS, knownApp/resolveName, SHORTCUT_IDS, isLaunchAllowed)
-const shortcuts = src.slice(src.indexOf('var SETTINGS_IDS'), src.indexOf('var BRAND_COLORS'));
-const block = shortcuts + src.slice(src.indexOf('var KNOWN_APPS'), src.indexOf('function makeMonogram'));
+// resolver block (KNOWN_APPS .. just before makeMonogram): exact-id table,
+// knownById/knownByName, resolveName, isLaunchAllowed
+const block = src.slice(src.indexOf('var KNOWN_APPS'), src.indexOf('function makeMonogram'));
 // openApp function source
 const oaStart = src.indexOf('function openApp(id)');
-const oaEnd = src.indexOf('/* ניסיון פתיחה לפי רשימת מועמדים');
+const oaEnd = src.indexOf('/* ---------- actions on bar items ---------- */');
 const openAppSrc = src.slice(oaStart, oaEnd);
 
 let launched = [];
@@ -43,29 +42,36 @@ function mkApp(id, name) {
 
 const battery = [
   // [id, tv-reported name, expectedLaunch]
-  // verified: exact id match
+  // verified: exact id match - the ONLY way anything launches
   ['3201907018807', 'App', true],            // Netflix store id
   ['org.tizen.netflix-app', 'App', true],    // Netflix tizen id
+  ['111299001912', 'App', true],             // YouTube store id
   ['9Ur5IzDKqV.TizenYouTube', 'App', true],  // YouTube tizen id
+  ['3201910019365', 'App', true],            // prime video store id
   ['3202010022079', 'App', true],            // browser store id
   ['org.tizen.browser', 'App', true],        // browser tizen id
-  // verified: exact whole-name match
-  ['com.disney.disneyplus-prod', 'Disney+', true],
-  ['com.stingtv.stingplus', 'STING+', true],
-  // bypass attempts - all must be BLOCKED:
+  ['3201807016590', 'App', true],            // Apple TV store id
+  // name match alone NEVER launches (round-3 rule):
+  ['com.disney.disneyplus-prod', 'Disney+', false],
+  ['com.stingtv.stingplus', 'STING+', false],
+  // forbidden apps wearing the EXACT name of an approved app:
+  ['com.samsung.fakeflix', 'Netflix', false],
+  ['org.tizen.aging', 'YouTube', false],
+  ['com.fake.browser', 'דפדפן', false],
+  ['com.fake.primeclone', 'prime video', false],
+  // other bypass attempts - all blocked:
   ['com.fake.netflix', 'App', false],        // known name as id substring
   ['32019070188070', 'App', false],          // known id + extra digit
   ['x3201907018807', 'App', false],          // known id with prefix
-  ['com.samsung.tv.netflixsettings', 'Netflix Settings', false], // name + suffix
-  ['com.streaming.netflixpro', 'NetFlix Pro', false],            // name + suffix, mixed case
-  ['com.samsung.dashboardmax', 'Dashboard Max', false],          // contains "Max"
+  ['com.samsung.tv.netflixsettings', 'Netflix Settings', false],
+  ['com.streaming.netflixpro', 'NetFlix Pro', false],
+  ['com.samsung.dashboardmax', 'Dashboard Max', false],
   ['3201710015037', 'App', false],           // numeric Samsung store id, unidentified
   ['com.samsung.tv.agingtest', 'App', false],// hidden diagnostic
   ['com.aov.dashboard', 'aov dashboard', false], // tv-named, unreviewed
-  ['org.tizen.aging', 'Aging Test', false],
   ['com.samsung.factory.test', 'App', false],
-  ['com.samsung.tv.settings', 'Settings', false], // name alone never whitelists
-  ['com.unknown.disneyplus', 'disney+ premium', false], // known name + suffix
+  ['com.samsung.tv.settings', 'Settings', false],
+  ['com.unknown.disneyplus', 'disney+ premium', false],
 ];
 
 battery.forEach(function (b) { appsById[b[0]] = mkApp(b[0], b[1]); });
