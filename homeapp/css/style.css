@@ -265,3 +265,41 @@ html, body {
   padding: 1.6vh 1vw;
 }
 #search-results .tile { width: 12.5vh; height: 12.5vh; }
+/* circular icon redesign */
+#scrim {background:linear-gradient(180deg,rgba(5,9,18,.68),transparent 36%,rgba(5,9,18,.2) 48%,rgba(5,9,18,.92) 100%)}
+#clock {font-weight:600} #date {font-weight:700;color:white;text-shadow:0 2px 4px #000,0 0 5px #000}
+#dock {gap:1.1vw;min-height:24vh;padding:3vh 1vw 2vh}
+.tile, #grid .tile, #search-results .tile {width:15vh;height:19vh;overflow:visible;background:none;border:0;box-shadow:none;display:flex;flex-direction:column;justify-content:flex-start;gap:.8vh;opacity:1;}
+.tile img,.tile .monogram {width:13.5vh;height:13.5vh;flex:none;border-radius:50%;background:#172237;border:.35vh solid rgba(255,255,255,.35);box-shadow:0 .8vh 2vh #0007;object-fit:contain;}
+.tile .monogram-name {display:none}.monogram-letter{font-size:6vh}.tile-caption{font-size:2.35vh;font-weight:700;text-align:center;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 2px 4px #000,0 0 6px #000;direction:auto;}
+.tile.focused,#grid .tile.focused {transform:scale(1.08);background:none;box-shadow:none;}
+.tile.focused img,.tile.focused .monogram{border:.55vh solid white;box-shadow:0 0 0 .5vh #65baff,0 0 2vh #65baff88;}
+#grid {gap:2vh 1.3vw;max-height:57vh;overflow:auto;scrollbar-width:none;}
+#search-results {min-height:21vh;overflow:auto;}
+#kbd {display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:.8vh;max-width:74vw;margin:0 auto 1.5vh;direction:rtl;}
+.key {font-size:3vh;padding:.7vh .3vh;background:#172237e8;border-radius:1.1vh;min-width:0;}
+.key.focused {transform:none;background:#fff;color:#101827;border-color:#65baff;box-shadow:0 0 0 .3vh #65baff;}
+#view-search .view-title{margin-bottom:1vh} #search-box{margin-bottom:1vh;min-height:6vh;padding:.6vh 2vh} #search-text{font-size:3.5vh;min-height:4vh}
+
+#source-list {display:flex;gap:2vw; padding:3vh 4vw;}
+#source-status {font-size:3vh;padding:2vh 4vw;color:white;}
+#bar {gap:.65vw;} .bar-item {font-size:2.7vh;padding:1vh 1.5vh;}
+
+/* Thin shadow outline compatible with older TV browsers. */
+.outline, #clock, #date, #greeting, #focus-name {color:#fff; -webkit-text-stroke:0; text-shadow: -1px -1px 1px #000, 1px -1px 1px #000, -1px 1px 1px #000, 1px 1px 1px #000, 0 2px 5px #000;}
+#clock {font-weight:600;} #date {font-size:3.5vh;font-weight:600;} #greeting {font-weight:600;}
+#visible-status {position:absolute; bottom:1.5vh; left:4vw; max-width:90vw; color:#fff; font-size:2.6vh; background:#101827e8; border-radius:1vh; padding:.5vh 1vw; pointer-events:none;}
+#visible-status:empty {display:none;} #bar {gap:.5vw;} .bar-item {padding:1vh 1.1vh;}
+[hidden] {display:none !important;}
+
+#greeting {color:#fff;font-weight:700;-webkit-text-stroke:0;text-shadow:-2px -2px 0 #171717,2px -2px 0 #171717,-2px 2px 0 #171717,2px 2px 0 #171717,0 4px 0 #222,0 6px 5px #000,0 9px 13px rgba(0,0,0,.65);}
+html.video-mode, body.video-mode {background:transparent!important;}
+body.video-mode #wall,body.video-mode #scrim,body.video-mode #topbar,body.video-mode #stage,body.video-mode #visible-status {visibility:hidden!important;}
+/* App grid: three full rows within TV safe area, no cropped captions. */
+#view-apps #apps-title {text-align:center;margin-bottom:1.2vh;font-size:4vh;}
+#grid {display:flex;justify-content:center;align-content:flex-start;gap:1.2vh 1vw;height:54vh;max-height:54vh;padding:1.2vh 1vw 1.5vh;overflow-y:auto;overflow-x:hidden;}
+#grid .tile {width:9.5vw;height:16vh;gap:.6vh;flex:0 0 9.5vw;}
+#grid .tile img,#grid .tile .monogram {width:10.5vh;height:10.5vh;object-fit:contain;}
+#grid .tile-caption {font-size:2.25vh;line-height:1.15;white-space:normal;overflow-wrap:break-word;overflow:visible;max-width:100%;min-height:5vh;}
+#grid .tile.focused {transform:scale(1.04);}
+#grid::-webkit-scrollbar {display:none;}
