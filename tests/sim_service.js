@@ -140,6 +140,34 @@ async function main() {
   await sleep(2000);
   check('no stale pending action after re-enabling', launchesHome() === beforeReOn);
 
+  // 6. off in the MIDDLE of a pending comeback cancels it: the watched app
+  // drops to the background (comeback armed at 1.5s, would fire on a later
+  // tick) and the service is switched off before that tick.
+  await postCmd('watch', { app: 'com.netflix.app', shown: 'com.netflix.app' });
+  state['com.netflix.app'] = { running: true, visible: false };   // backgrounded
+  state['InstHome01.Home'] = { running: true, visible: false };
+  await sleep(1300);                        // hiddenSince set by the 1s tick
+  await postCmd('off', {});                 // switched off mid-operation
+  const beforeMidOff = launchesHome();
+  await sleep(2400);                        // well past the armed comeback
+  check('off mid-operation cancels the pending comeback', launchesHome() === beforeMidOff);
+
+  // 7. off while a guard sweep is in flight: 'away' forces a sweep whose
+  // async callbacks land after the 'off' - they must not launch.
+  await postCmd('on', {});
+  state['com.samsung.tv.coba.newhome'] = { running: true, visible: true };
+  state['InstHome01.Home'] = { running: true, visible: false };
+  await postCmd('away', {});
+  await postCmd('off', {});                 // off lands before the sweep callbacks
+  const beforeSweepOff = launchesHome();
+  await sleep(2000);
+  const sweepLaunches = launchesHome() - beforeSweepOff;
+  check('off during an in-flight guard sweep: at most the launch already committed', sweepLaunches <= 1);
+  await postCmd('on', {});
+  state['com.samsung.tv.coba.newhome'] = { running: true, visible: false };
+  state['InstHome01.Home'] = { running: true, visible: true };
+  await postCmd('off', {});
+
   service.onExit();
   tv.close();
 
