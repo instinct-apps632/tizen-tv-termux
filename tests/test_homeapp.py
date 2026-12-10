@@ -52,8 +52,9 @@ class TestBuildHomeWgt(unittest.TestCase):
         privs = [p.get("name") for p in root.findall("t:privilege", ns)]
         self.assertIn("http://tizen.org/privilege/application.launch", privs)
         self.assertIn("http://tizen.org/privilege/application.info", privs)
-        self.assertIn("http://tizen.org/privilege/tv.inputdevice", privs)
         self.assertIn("http://tizen.org/privilege/tv.window", privs)
+        # tv.inputdevice was dropped: no code registers remote keys anymore
+        self.assertNotIn("http://tizen.org/privilege/tv.inputdevice", privs)
         self.assertIn("http://tizen.org/privilege/systeminfo", privs)
         self.assertNotIn("http://tizen.org/privilege/internet", privs)
         # no background service at all in this build
@@ -139,15 +140,21 @@ class TestSafetyAudit(unittest.TestCase):
 
     def test_system_shortcuts_are_fixed_reviewed_constants(self):
         js = self._app_js()
+        # exactly two targets, both compile-time constants in SYSTEM_SHORTCUTS
+        table = js[js.index("var SYSTEM_SHORTCUTS"):js.index("function isSystemShortcutId")]
+        self.assertIn('settings: "com.samsung.tv.coba.setting"', table)
+        self.assertIn('store: "com.samsung.tv.store"', table)
+        self.assertEqual(len(re.findall(r'"com\.samsung\.tv\.[a-z.]+"', table)), 2)
+        # openSystemShortcut takes its id only from that table - never discovery
         body = js[js.index("function openSystemShortcut"):js.index("var hdmiSources")]
-        # exactly two targets, both compile-time constants, both verified
-        self.assertIn('"com.samsung.tv.store"', body)
-        self.assertIn('"com.samsung.tv.coba.setting"', body)
-        launches = re.findall(r"tizen\.application\.launch\(([^,)]+)", body)
-        self.assertEqual(launches, ["id"])
-        # the id itself comes only from the fixed ternary - never from discovery
-        self.assertIn('key === "store" ? "com.samsung.tv.store" :', body)
-        self.assertIn('key === "settings" ? "com.samsung.tv.coba.setting" : null', body)
+        self.assertIn("SYSTEM_SHORTCUTS[key]", body)
+        self.assertNotIn("tizen.application.launch", body)
+        # shortcuts pass the same single checkpoint as every other launch
+        self.assertIn("safeLaunch(id, true", body)
+        self.assertIn("isSystemShortcutId(id)", js)
+        # and tizen.application.launch exists only inside launchInGroup
+        self.assertEqual(js.count("tizen.application.launch("), 1)
+        self.assertIn("tizen.application.launch(", js[js.index("function launchInGroup"):js.index("function safeLaunch")])
 
     def test_hdmi_never_launches_an_app(self):
         js = self._app_js()
@@ -159,7 +166,10 @@ class TestSafetyAudit(unittest.TestCase):
         js = self._app_js()
         # the only appcontrol usage is the GROUP return, gated by the toggle
         self.assertIn('"GROUP"', js)
-        self.assertIn("if (!groupReturn)", js)
+        # launchInGroup only uses the appcontrol when its caller opts in,
+        # and the grid path passes the toggle state as that opt-in
+        self.assertIn("if (!useGroup)", js)
+        self.assertIn("safeLaunch(id, groupReturn,", js)
         # and it is off until he switches it on from the grid tile
         self.assertIn("var groupReturn = false;", js)
 
@@ -208,3 +218,4 @@ class TestSafetyAudit(unittest.TestCase):
         for denied in ("systemsettings", "keygrab", "tvchannel", "inputgenerator",
                        "privileged", "partner"):
             self.assertNotIn(denied, xml.lower())
+
