@@ -24,6 +24,7 @@ const sandbox = `
   function announce(t){ __announced.push(t); }
   function appById(id){ return __apps[id] || null; }
   function rememberLaunched(){}
+  function claimAction(){ return true; }
   function askHelper(){}
   function startPageWatch(){}
   function launchInGroup(id){ __launched.push(id); }
