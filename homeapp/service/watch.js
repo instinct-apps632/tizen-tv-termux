@@ -90,13 +90,13 @@ function tick() {
   if (Date.now() - job.started > MAX_WATCH_MS) { stop('too long'); return; }
   job.busy = true;
   appState(job.appId, function (state) {
-    if (!job) return;
+    if (!job || guard.off) return; /* turned off mid-operation */
     job.busy = false;
     if (state) {
       if (!state.running) {
         if (++job.stops < 2) return;
         log(job.appId + ' has closed');
-        runningApps(function (ids) { if (job) settle(ids || []); });
+        runningApps(function (ids) { if (job && !guard.off) settle(ids || []); });
         return;
       }
       /* רץ וגם על המסך = הכל בסדר. בלי הבדיקה הזו כל שנייה של צפייה
@@ -110,7 +110,7 @@ function tick() {
       if (Date.now() - job.hiddenSince < 1500) return;
       job.busy = true;
       visibleAmong(job.shown, job.appId, function (visible) {
-        if (!job) return;
+        if (!job || guard.off) return; /* turned off mid-operation */
         job.busy = false;
         if (visible.length) {
           log(job.appId + ' was replaced by ' + visible.join(' ') + '; following that instead');
@@ -126,7 +126,7 @@ function tick() {
     }
     // שירות הסטטוס לא ענה: נופלים לרשימת הרצות
     runningApps(function (ids) {
-      if (!job || !ids) return;
+      if (!job || !ids || guard.off) return;
       if (ids.indexOf(job.appId) >= 0) { job.seen = true; return; }
       if (!job.seen) {
         if (Date.now() - job.started > 10000) stop(job.appId + ' never showed up as running');
@@ -152,6 +152,7 @@ function visibleAmong(ids, except, done) {
 }
 
 function settle(ids) {
+  if (guard.off) return; /* turned off mid-operation */
   var j = job;
   stop();
   var openedSince = ids.filter(function (id) {
@@ -163,6 +164,7 @@ function settle(ids) {
 }
 
 function launchHome(onLaunched) {
+  if (guard.off) { log('service is off; not bringing the home screen back'); return; }
   try {
     tizen.application.launch(HOME_APP, function () { log('home launched'); if (onLaunched) onLaunched(); },
       function (e) { log('launch failed: ' + e.name + ' ' + e.message); });
@@ -198,6 +200,7 @@ function guardTick() {
   if (guard.off) return;
   if (guard.busy) return;
   appState(HOME_APP, function (home) {
+    if (guard.off) return; /* turned off mid-operation */
     var away = !!home && !home.visible;
     if (home && home.visible) guard.homeSeen = true;
     if (away !== guard.wasAway) { guard.wasAway = away; log(away ? 'home screen left the screen' : 'home screen is on screen'); }
@@ -208,6 +211,7 @@ function guardTick() {
     guard.busy = true;
     var ids = unique(guard.shown.concat(HOME_CANDIDATES, KNOWN_SYSTEM));
     visibleAmong(ids, '', function (visible) {
+      if (guard.off) { guard.busy = false; return; } /* turned off mid-operation */
       var samsungHome = visible.filter(function (id) { return HOME_CANDIDATES.indexOf(id) >= 0; });
       var user = visible.filter(function (id) { return HOME_CANDIDATES.indexOf(id) < 0; });
       if (user.length || !visible.length) {
@@ -242,6 +246,7 @@ function sweep(force) {
     if (!ids) { guard.busy = false; return; }
     visibleAmong(unique(ids), '', function (visible) {
       guard.busy = false;
+      if (guard.off) return; /* turned off mid-operation */
       var key = visible.join(' ');
       if (force || key !== guard.lastSeen) { guard.lastSeen = key; log('on screen (full sweep): ' + (key || 'nothing reported visible')); }
     });
