@@ -3,7 +3,7 @@
 # הרצה: curl -sL https://raw.githubusercontent.com/instinct-apps632/tizen-tv-termux/v1.4.7/termux-setup.sh | bash
 set -e
 
-VERSION="v1.4.7"
+VERSION="v1.4.8"
 REPO="https://github.com/instinct-apps632/tizen-tv-termux.git"
 BASE="$HOME/.tizen-tv-termux"
 
