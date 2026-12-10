@@ -17,7 +17,7 @@
 מדביקים ב-Termux:
 
 ```
-curl -sL https://raw.githubusercontent.com/instinct-apps632/tizen-tv-termux/v1.4.0/termux-setup.sh | bash
+curl -sL https://raw.githubusercontent.com/instinct-apps632/tizen-tv-termux/v1.4.8/termux-setup.sh | bash
 ```
 
 מעתה מפעילים את הכלי עם: `tizentv`
