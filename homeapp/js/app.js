@@ -161,6 +161,13 @@
      On Tizen 9 (DU7100) getAppsInfo returns name:"App" for most Samsung
      store/system apps, so the real name is resolved from the app id:
      an exact-match curated table first, then a cleaned id segment. */
+  /* id provenance, stated honestly: the store ids (3201907018807, 111299001912,
+     3201910019365, 3202010022079, 3201807016590) and the tizen ids
+     (org.tizen.netflix-app, 9Ur5IzDKqV.TizenYouTube, org.tizen.browser) come from
+     the public samsung-tizen-launcher catalog (abhaymundhara) and from apps seen
+     installed on his TV - NOT from an id listing of his TV, which we never ran.
+     The only ids verified on his TV itself are our own (InstHome01.Home,
+     InstTstv01.HelloTv). More ids get added only from a real listing he sends. */
   /* Closed allowlist - LAUNCH by exact verified id only, nothing else.
      The names lists are used ONLY to label tiles on screen; a matching name
      never makes an app openable. An app whose id is not listed here stays
@@ -558,12 +565,13 @@
   var pageWatch = null;
   function startPageWatch(appId) {
     stopPageWatch();
-    if (!HAS_TIZEN) return;
+    if (!HAS_TIZEN || serviceOff()) return;
     var stops = 0;
     pageWatch = setInterval(function () {
       helperGet("state?app=" + encodeURIComponent(appId), function () {});
       try {
         tizen.application.getAppsContext(function (contexts) {
+          if (serviceOff()) { stopPageWatch(); return; } /* turned off mid-watch */
           var alive = contexts.some(function (c) { return c.appId === appId; });
           if (alive) { stops = 0; return; }
           if (++stops >= 2) {
@@ -580,6 +588,7 @@
 
   function bringSelfBack(reason) {
     if (!HAS_TIZEN) return;
+    if (serviceOff()) return; /* service is off - never pull the home screen back */
     try {
       tizen.application.launch(APP_ID, function () {}, function () {});
     } catch (e) {}
@@ -613,8 +622,8 @@
     launching = true;
     rememberLaunched(id);
     launchInGroup(id, function () {
-      askHelper(id);
-      startPageWatch(id);
+      /* service off = no tracking and no auto comeback, not even the local one */
+      if (!serviceOff()) { askHelper(id); startPageWatch(id); }
       setTimeout(function () {
         if (!document.hidden) { launching = false; }
       }, 6000);
@@ -894,10 +903,21 @@
   }
 
   /* ---------- load ---------- */
+  /* Unapproved system apps are fully hidden (not shown at all):
+     anything with no real name, and anything with a system prefix that
+     was not verified. A third-party app with a real name stays visible
+     but blocked from opening. */
+  var SYSTEM_PREFIX = /^(com\.samsung\.|org\.tizen\.|com\.tizen\.|org\.samsung\.)/;
+  function autoHidden(a) {
+    if (a.allowed) return false;
+    if (a.generic) return true;
+    return SYSTEM_PREFIX.test(String(a.id || "").toLowerCase());
+  }
+
   function loadAppsInto(target, keepRef) {
     var hidden = {};
     hiddenIds().forEach(function (id) { hidden[id] = true; });
-    var filtered = target.filter(function (a) { return !hidden[a.id]; });
+    var filtered = target.filter(function (a) { return !hidden[a.id] && !autoHidden(a); });
     filtered.sort(function (a, b) {
       if (!!a.allowed !== !!b.allowed) return a.allowed ? -1 : 1;
       if (!!a.generic !== !!b.generic) return a.generic ? 1 : -1;
