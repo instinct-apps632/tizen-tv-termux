@@ -169,6 +169,39 @@ class TestSafetyAudit(unittest.TestCase):
         self.assertNotIn("on-boot", xml)
         self.assertNotIn("auto-restart", xml)
 
+    def test_open_app_skips_helper_and_watch_when_service_off(self):
+        js = self._app_js()
+        # the helper ping and the local page watch are gated on the service state
+        self.assertIn("if (!serviceOff()) { askHelper(id); startPageWatch(id); }", js)
+
+    def test_comeback_paths_check_service_state(self):
+        js = self._app_js()
+        watch = self._watch_js()
+        # app side: bringSelfBack and the pageWatch callback bail when off
+        bring = js[js.index("function bringSelfBack"):]
+        self.assertIn("if (serviceOff()) return;", bring[:300])
+        self.assertIn("if (serviceOff()) { stopPageWatch(); return; }", js)
+        self.assertIn("if (!HAS_TIZEN || serviceOff()) return;", js)
+        # service side: launchHome is the chokepoint, every async callback re-checks
+        launch = watch[watch.index("function launchHome"):]
+        self.assertIn("service is off; not bringing the home screen back", launch[:200])
+        self.assertGreaterEqual(watch.count("turned off mid-operation"), 5)
+
+    def test_unapproved_system_apps_are_fully_hidden(self):
+        js = self._app_js()
+        self.assertIn("function autoHidden(a)", js)
+        self.assertIn("SYSTEM_PREFIX", js)
+        self.assertIn("if (a.generic) return true;", js)
+        self.assertIn("if (a.allowed) return false;", js)
+        # the app grid filters auto-hidden apps out, not just manual hides
+        load = js[js.index("function loadAppsInto"):]
+        self.assertIn("!autoHidden(a)", load[:400])
+
+    def test_allowlist_id_provenance_is_documented(self):
+        js = self._app_js()
+        self.assertIn("id provenance", js)
+        self.assertIn("samsung-tizen-launcher catalog", js)
+
     def test_network_access_is_localhost_only(self):
         xml = self._config_xml()
         self.assertNotIn('origin="*"', xml)
