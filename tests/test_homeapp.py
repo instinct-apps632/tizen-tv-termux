@@ -33,7 +33,8 @@ class TestBuildHomeWgt(unittest.TestCase):
             self.assertIn("js/config.js", names)
             self.assertIn("js/app.js", names)
             self.assertIn("css/style.css", names)
-            self.assertIn("service/watch.js", names)
+            self.assertIn("icons/app0.png", names)
+            self.assertNotIn("service/watch.js", names)
             self.assertIn("icon.png", names)
             self.assertEqual(zf.read("wallpaper.jpg"), open(self.photo, "rb").read())
             cfg = zf.read("js/config.js").decode("utf-8")
@@ -51,14 +52,14 @@ class TestBuildHomeWgt(unittest.TestCase):
         privs = [p.get("name") for p in root.findall("t:privilege", ns)]
         self.assertIn("http://tizen.org/privilege/application.launch", privs)
         self.assertIn("http://tizen.org/privilege/application.info", privs)
-        self.assertIn("http://tizen.org/privilege/internet", privs)
-        service = root.find("t:service", ns)
-        self.assertIsNotNone(service)
-        self.assertEqual(service.get("id"), "InstHome01.HomeWatch")
-        content = service.find("t:content", ns)
-        self.assertEqual(content.get("src"), "service/watch.js")
+        self.assertIn("http://tizen.org/privilege/tv.inputdevice", privs)
+        self.assertIn("http://tizen.org/privilege/tv.window", privs)
+        self.assertIn("http://tizen.org/privilege/systeminfo", privs)
+        self.assertNotIn("http://tizen.org/privilege/internet", privs)
+        # no background service at all in this build
+        self.assertIsNone(root.find("t:service", ns))
         setting = root.find("t:setting", ns)
-        self.assertEqual(setting.get("background-support"), "enable")
+        self.assertEqual(setting.get("background-support"), "disable")
 
     def test_empty_name_is_allowed(self):
         homeapp.build_home_wgt(self.photo, "", self.dest)
@@ -90,10 +91,6 @@ class TestSafetyAudit(unittest.TestCase):
 
     def _config_xml(self):
         with open(os.path.join(homeapp.template_dir(), "config.xml"), encoding="utf-8") as fh:
-            return fh.read()
-
-    def _watch_js(self):
-        with open(os.path.join(homeapp.template_dir(), "service", "watch.js"), encoding="utf-8") as fh:
             return fh.read()
 
     def test_launch_is_allowlisted_at_code_level(self):
@@ -130,25 +127,44 @@ class TestSafetyAudit(unittest.TestCase):
         open_app = js[js.index("function openApp(id)"):js.index("/* ---------- actions on bar items")]
         self.assertIn("isLaunchAllowed(id)", open_app)
 
-    def test_service_off_by_default_and_cancels_pending(self):
+    def test_no_background_service_anywhere(self):
         app = self._app_js()
-        watch = self._watch_js()
-        self.assertIn("home.serviceOff", app)
-        # app side: off unless he explicitly switched it on
-        self.assertIn('getItem(SERVICE_KEY) !== "on"', app)
-        # service side: starts off, watch/away ignored while off
-        self.assertIn("off: true", watch)
-        self.assertIn("service is off; not watching", watch)
-        self.assertIn("cmd === 'off'", watch)
-        self.assertIn("guard.off", watch)
-        # off cancels pending timers/actions
-        self.assertIn("clearInterval(guard.timer)", watch)
-        self.assertIn("guard.force = false;", watch)
-        # the tick must treat a running AND visible app as on-screen
-        self.assertIn("if (state.visible)", watch)
+        xml = self._config_xml()
+        # no service file, no helper protocol, no comeback machinery
+        self.assertNotIn("tizen:service", xml)
+        self.assertNotIn('background-support="enable"', xml)
+        self.assertFalse(os.path.exists(os.path.join(homeapp.template_dir(), "service")))
+        for gone in ("tellHelper", "askHelper", "startPageWatch", "bringSelfBack", "8131"):
+            self.assertNotIn(gone, app)
+
+    def test_system_shortcuts_are_fixed_reviewed_constants(self):
+        js = self._app_js()
+        body = js[js.index("function openSystemShortcut"):js.index("var hdmiSources")]
+        # exactly two targets, both compile-time constants, both verified
+        self.assertIn('"com.samsung.tv.store"', body)
+        self.assertIn('"com.samsung.tv.coba.setting"', body)
+        launches = re.findall(r"tizen\.application\.launch\(([^,)]+)", body)
+        self.assertEqual(launches, ["id"])
+        # the id itself comes only from the fixed ternary - never from discovery
+        self.assertIn('key === "store" ? "com.samsung.tv.store" :', body)
+        self.assertIn('key === "settings" ? "com.samsung.tv.coba.setting" : null', body)
+
+    def test_hdmi_never_launches_an_app(self):
+        js = self._app_js()
+        body = js[js.index("var hdmiSources"):js.index("function activateBar")]
+        self.assertNotIn("tizen.application.launch", body)
+        self.assertIn("tizen.tvwindow", body)
+
+    def test_group_return_is_opt_in_and_bounded(self):
+        js = self._app_js()
+        # the only appcontrol usage is the GROUP return, gated by the toggle
+        self.assertIn('"GROUP"', js)
+        self.assertIn("if (!groupReturn)", js)
+        # and it is off until he switches it on from the grid tile
+        self.assertIn("var groupReturn = false;", js)
 
     def test_sims_have_no_absolute_paths(self):
-        for name in ("sim_service.js", "sim_allowlist.js"):
+        for name in ("sim_allowlist.js",):
             with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), encoding="utf-8") as fh:
                 self.assertNotIn("/home/", fh.read(), name)
 
@@ -157,41 +173,18 @@ class TestSafetyAudit(unittest.TestCase):
         # allowed:true appears exactly once - on the curated-map branch
         self.assertEqual(js.count("allowed: true"), 1)
 
-    def test_service_never_launches_foreign_apps(self):
-        js = self._watch_js()
-        calls = re.findall(r"tizen\.application\.launch\(([^,)]+)", js)
-        self.assertTrue(calls, "expected at least one launch call")
-        for target in calls:
-            self.assertEqual(target.strip(), "HOME_APP")
-
     def test_service_has_no_boot_autostart(self):
         xml = self._config_xml()
         self.assertNotIn("on-boot", xml)
         self.assertNotIn("auto-restart", xml)
-
-    def test_open_app_skips_helper_and_watch_when_service_off(self):
-        js = self._app_js()
-        # the helper ping and the local page watch are gated on the service state
-        self.assertIn("if (!serviceOff()) { askHelper(id); startPageWatch(id); }", js)
-
-    def test_comeback_paths_check_service_state(self):
-        js = self._app_js()
-        watch = self._watch_js()
-        # app side: bringSelfBack and the pageWatch callback bail when off
-        bring = js[js.index("function bringSelfBack"):]
-        self.assertIn("if (serviceOff()) return;", bring[:300])
-        self.assertIn("if (serviceOff()) { stopPageWatch(); return; }", js)
-        self.assertIn("if (!HAS_TIZEN || serviceOff()) return;", js)
-        # service side: launchHome is the chokepoint, every async callback re-checks
-        launch = watch[watch.index("function launchHome"):]
-        self.assertIn("service is off; not bringing the home screen back", launch[:200])
-        self.assertGreaterEqual(watch.count("turned off mid-operation"), 5)
 
     def test_unapproved_system_apps_are_fully_hidden(self):
         js = self._app_js()
         self.assertIn("function autoHidden(a)", js)
         self.assertIn("SYSTEM_PREFIX", js)
         self.assertIn("if (a.generic) return true;", js)
+        # on the TV itself every unapproved app is hidden, named or not
+        self.assertIn("if (HAS_TIZEN) return true;", js)
         self.assertIn("if (a.allowed) return false;", js)
         # the app grid filters auto-hidden apps out, not just manual hides
         load = js[js.index("function loadAppsInto"):]
@@ -202,19 +195,13 @@ class TestSafetyAudit(unittest.TestCase):
         self.assertIn("id provenance", js)
         self.assertIn("samsung-tizen-launcher catalog", js)
 
-    def test_network_access_is_localhost_only(self):
+    def test_no_network_access_at_all(self):
         xml = self._config_xml()
-        self.assertNotIn('origin="*"', xml)
-        for line in xml.splitlines():
-            if "<access" in line:
-                self.assertTrue("127.0.0.1" in line or "localhost" in line, line)
-        # no remote endpoints anywhere in the app or the service
-        for body in (self._app_js(), self._watch_js()):
-            for match in re.findall(r"https?://[^\"'\s]+", body):
-                self.assertTrue(
-                    "127.0.0.1" in match or "localhost" in match or "tizen.org" in match,
-                    match,
-                )
+        self.assertNotIn("<access", xml)
+        self.assertNotIn("privilege/internet", xml)
+        # no remote endpoints anywhere in the app
+        for match in re.findall(r"https?://[^\"'\s]+", self._app_js()):
+            self.assertTrue("tizen.org" in match or "samsung.com" in match, match)
 
     def test_no_settings_or_key_grab_privileges(self):
         xml = self._config_xml()
