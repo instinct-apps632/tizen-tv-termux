@@ -1,15 +1,18 @@
 /* מסך הבית שלי - מסך בית בסגנון Smart Hub של Tizen 9.
  * שורת אפליקציות, מסך כל האפליקציות, חיפוש, וסרגל עליון.
- * מנגנון החזרה: שירות רקע (service/watch.js) + מעקב מקומי, בלי root,
- * בלי שינוי מערכת. הסרה של האפליקציה מחזירה את הטלוויזיה למצבה הקודם. */
+ * חזרה באמצעות קבוצת אפליקציות בלבד, ללא שירות רקע או שינוי מערכת. */
 (function () {
   "use strict";
 
   var CFG = window.HOME_CONFIG || { name: "", wallpaper: "wallpaper.jpg" };
   var HAS_TIZEN = typeof window.tizen !== "undefined" && !!window.tizen.application;
   var APP_ID = "InstHome01.Home";
-  var HELPER_ID = "InstHome01.HomeWatch";
-  var HELPER_URL = "http://127.0.0.1:8131/";
+  var groupReturn = false;
+  var actionUntil = 0;
+  function claimAction() {
+    if (document.hidden || Date.now() < actionUntil) return false;
+    actionUntil = Date.now() + 8000; return true;
+  }
 
   var RECENCY_KEY = "home.recency";
   var ORDER_KEY = "home.order";
@@ -18,7 +21,7 @@
   var ALL_TILE = "__all__";
   var HIDDEN_TILE = "__hidden__";
   var SERVICE_TILE = "__service__";
-  var SERVICE_KEY = "home.serviceOff";
+
 
   var WEEKDAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
   var MONTHS = ["בינואר", "בפברואר", "במרץ", "באפריל", "במאי", "ביוני",
@@ -30,38 +33,34 @@
     disney: "#113CCF", "disney+": "#113CCF", smartthings: "#2E73E8"
   };
 
-  var DEMO_APPS = [
-    { id: "demo.youtube", name: "YouTube" },
-    { id: "demo.xbox", name: "Xbox" },
-    { id: "demo.netflix", name: "Netflix" },
-    { id: "demo.smartthings", name: "SmartThings" },
-    { id: "demo.prime", name: "prime video" },
-    { id: "demo.appletv", name: "Apple TV" },
-    { id: "demo.spotify", name: "Spotify" },
-    { id: "demo.browser", name: "דפדפן" },
-    { id: "demo.sting", name: "STING+" },
-    { id: "demo.free", name: "FreeTV" }
-  ];
+  var DEMO_APPS = [];
 
   var BAR_ITEMS = [
     { key: "tab-home", label: "בית", tab: true },
     { key: "tab-apps", label: "אפליקציות", tab: true },
-    { key: "search", label: "חיפוש" }
+    { key: "search", label: "חיפוש" },
+    { key: "refresh", label: "רענון" },
+    { key: "store", label: "חנות סמסונג" },
+    { key: "settings", label: "הגדרות" },
+    { key: "sources", label: "HDMI ומקורות" },
+    { key: "exit", label: "יציאה" }
   ];
 
-  var KBD_ROWS = [
+  var KBD_EN = [
     "1234567890".split(""),
     "qwertyuiop".split(""),
     "asdfghjkl".split(""),
     "zxcvbnm".split(""),
-    "אבגדהוזחטיכך".split(""),
-    "למנסעפצקרשתףץ".split(""),
     [
+      { label: "עברית / EN", action: "language" },
       { label: "רווח", insert: " " },
       { label: "מחיקה", action: "backspace" },
       { label: "ניקוי", action: "clear" }
     ]
   ];
+
+  var KBD_HE = ["1234567890".split(""), "קראטוןםפ".split(""), "שדגכעיחלךף".split(""), "זסבהנמצתץ".split(""), KBD_EN[4]];
+  var KBD_ROWS = KBD_HE;
 
   /* ---------- state ---------- */
   var apps = [];            /* כל האפליקציות הגלויות (בלי מוסתרות) */
@@ -87,6 +86,7 @@
   function announce(text) {
     $("announcer").textContent = text;
     $("focus-name").textContent = text;
+    $("visible-status").textContent = text;
   }
 
   /* ---------- storage ---------- */
@@ -103,9 +103,8 @@
   }
   function hiddenIds() { return loadList(HIDDEN_KEY); }
   /* שירות הרקע כבוי כברירת מחדל; נדלק רק כשהוא מדליק אותו בעצמו מהאריח */
-  function serviceOff() {
-    try { return localStorage.getItem(SERVICE_KEY) !== "on"; } catch (e) { return true; }
-  }
+  /* אין שירות רקע בגרסה זו. השם נשאר כדי שהקריאות הקיימות לא ישברו. */
+  function serviceOff() { return true; }
 
   /* ---------- clock, greeting ---------- */
   function pad(n) { return n < 10 ? "0" + n : "" + n; }
@@ -155,17 +154,25 @@
     for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
     return h;
   }
-  function fileUrl(path) { return /^file:\/\//i.test(path) ? path : "file://" + path; }
+  function fileUrl(path) { if (/^icons\//.test(path)) return path; return /^file:\/\//i.test(path) ? path : "file://" + path; }
 
   /* ---------- name & icon resolution ----------
      On Tizen 9 (DU7100) getAppsInfo returns name:"App" for most Samsung
      store/system apps, so the real name is resolved from the app id:
      an exact-match curated table first, then a cleaned id segment. */
-  /* id provenance, stated honestly: the store ids (3201907018807, 111299001912,
-     3201910019365, 3202010022079, 3201807016590) and the tizen ids
-     (org.tizen.netflix-app, 9Ur5IzDKqV.TizenYouTube, org.tizen.browser) come from
-     the public samsung-tizen-launcher catalog (abhaymundhara) and from apps seen
-     installed on his TV - NOT from an id listing of his TV, which we never ran.
+  /* id provenance, stated honestly (updated for the 2.1.8 list):
+     VERIFIED against a public dump of a real Samsung Tizen TV
+     (arlogilbert/tizen-app-id) and the samsung-tizen-launcher catalog:
+     org.tizen.netflix-app, 9Ur5IzDKqV.TizenYouTube, org.tizen.primevideo,
+     org.tizen.browser, com.samsung.tv.aria-video, rJeHak5zRg.Spotify,
+     and the old store ids 3201907018807/111299001912/3201910019365/
+     3202010022079/3201807016590 (kept as aliases - his TV may use either form).
+     NOT publicly verified (probably from his own TV's app listing, unconfirmed):
+     com.samsung.tv.SmartThingsApp, com.samsung.tv.gallery, Di0N6xZMEA.disneyplus
+     and the Israeli/IPTV ids. An unverified id fails closed: launch returns an
+     error and the app announces it. Nothing here can open a system/diagnostic
+     app: only exact ids in this list are launchable, and the only two system
+     targets (Settings, store) are fixed reviewed constants in openSystemShortcut.
      The only ids verified on his TV itself are our own (InstHome01.Home,
      InstTstv01.HelloTv). More ids get added only from a real listing he sends. */
   /* Closed allowlist - LAUNCH by exact verified id only, nothing else.
@@ -174,59 +181,261 @@
      visible but cannot be opened from here - even if its name is identical
      to an approved app. Adding an app = adding its reviewed exact id. */
   var KNOWN_APPS = [
-    { ids: ["3201907018807", "org.tizen.netflix-app"], names: ["netflix"], label: "Netflix", icon: "3201907018807", color: "#E50914" },
-    { ids: ["111299001912", "9ur5izdkqv.tizenyoutube"], names: ["youtube"], label: "YouTube", icon: "111299001912", color: "#FF0000" },
-    { ids: ["3201910019365"], names: ["prime video", "amazon prime video"], label: "prime video", icon: "3201910019365", color: "#00A8E1" },
-    { ids: [], names: ["disney+", "disney plus"], label: "Disney+", icon: null, color: "#113CCF" },
-    { ids: ["3201807016590"], names: ["apple tv"], label: "Apple TV", icon: "3201807016590", color: "#000000" },
-    { ids: [], names: ["smartthings"], label: "SmartThings", icon: null, color: "#0AAA8A" },
-    { ids: [], names: ["spotify"], label: "Spotify", icon: null, color: "#1DB954" },
-    { ids: [], names: ["tiktok"], label: "TikTok", icon: null, color: "#000000" },
-    { ids: ["3202010022079", "org.tizen.browser"], names: ["internet", "browser", "web browser", "דפדפן"], label: "דפדפן", icon: "3202010022079", color: "#35A4EF" },
-    { ids: [], names: ["sting+", "sting"], label: "STING+", icon: null, color: "#7B2FF7" },
-    { ids: [], names: ["freetv", "free tv", "free.tv"], label: "FreeTV", icon: null, color: "#00B2A9" },
-    { ids: [], names: ["hulu"], label: "Hulu", icon: null, color: "#1CE783" },
-    { ids: [], names: ["max", "hbo max"], label: "Max", icon: null, color: "#5822B4" },
-    { ids: [], names: ["paramount+", "paramount plus"], label: "Paramount+", icon: null, color: "#0064FF" },
-    { ids: [], names: ["twitch"], label: "Twitch", icon: null, color: "#9146FF" },
-    { ids: [], names: ["plex"], label: "Plex", icon: null, color: "#E5A00D" },
-    { ids: [], names: ["kodi"], label: "Kodi", icon: null, color: "#2D7DB2" },
-    { ids: [], names: ["vlc"], label: "VLC", icon: null, color: "#FF7F00" },
-    { ids: [], names: ["deezer"], label: "Deezer", icon: null, color: "#A238FF" },
-    { ids: [], names: ["tunein", "tunein radio"], label: "TuneIn", icon: null, color: "#1C203C" },
-    { ids: [], names: ["i24news", "i24 news"], label: "i24NEWS", icon: null, color: "#B59A5B" },
-    { ids: [], names: ["קשת 12", "keshet 12", "keshet12", "mako"], label: "קשת 12", icon: null, color: "#FF6A00" },
-    { ids: [], names: ["רשת 13", "reshet 13", "reshet13"], label: "רשת 13", icon: null, color: "#00C8C8" },
-    { ids: [], names: ["כאן 11", "kan 11", "kan11"], label: "כאן 11", icon: null, color: "#E53935" },
-    { ids: [], names: ["cellcom tv", "cellcomtv"], label: "Cellcom tv", icon: null, color: "#008FD7" },
-    { ids: [], names: ["partner tv"], label: "Partner TV", icon: null, color: "#FF5A00" },
-    { ids: [], names: ["yes+", "yes plus", "yesstv"], label: "yes+", icon: null, color: "#FFDD00" },
-    { ids: [], names: ["xbox", "xbox game pass"], label: "Xbox", icon: null, color: "#107C10" },
-    { ids: [], names: ["steam link"], label: "Steam Link", icon: null, color: "#171A21" },
-    { ids: [], names: ["גלריה", "gallery"], label: "גלריה", icon: null, color: "#8E8E93" },
-    { ids: [], names: ["crunchyroll"], label: "Crunchyroll", icon: null, color: "#F47521" },
-    { ids: [], names: ["dazn"], label: "DAZN", icon: null, color: "#0C161B" },
-    { ids: [], names: ["espn"], label: "ESPN", icon: null, color: "#D00000" },
-    { ids: [], names: ["peacock"], label: "Peacock", icon: null, color: "#000000" },
-    { ids: [], names: ["tubi"], label: "Tubi", icon: null, color: "#7408E3" },
-    { ids: [], names: ["pluto tv"], label: "Pluto TV", icon: null, color: "#FFE600" },
-    { ids: [], names: ["discovery+", "discovery plus"], label: "discovery+", icon: null, color: "#232C8E" },
-    { ids: [], names: ["bbc iplayer", "iplayer"], label: "BBC iPlayer", icon: null, color: "#FF4E98" },
-    { ids: [], names: ["geforce now"], label: "GeForce NOW", icon: null, color: "#76B900" },
-    { ids: [], names: ["luna", "amazon luna"], label: "Luna", icon: null, color: "#7C4DFF" },
-    { ids: [], names: ["speedtest"], label: "Speedtest", icon: null, color: "#1B5BE0" },
-    { ids: [], names: ["hot", "hot tv"], label: "HOT", icon: null, color: "#E20714" },
-    { ids: [], names: ["נענע 10", "nana10", "nana 10"], label: "נענע 10", icon: null, color: "#00B4A0" },
-    { ids: [], names: ["sport 5", "sport5"], label: "Sport 5", icon: null, color: "#0033A0" },
-    { ids: [], names: ["מוסיקה", "music"], label: "מוסיקה", icon: null, color: "#FA2D48" }
-  ];
+  {
+    "ids": [
+      "org.tizen.netflix-app",
+      "3201907018807"
+    ],
+    "names": [
+      "netflix"
+    ],
+    "label": "Netflix",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "com.samsung.tv.SmartThingsApp"
+    ],
+    "names": [
+      "smartthings"
+    ],
+    "label": "SmartThings",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "org.tizen.primevideo",
+      "3201910019365"
+    ],
+    "names": [
+      "prime video"
+    ],
+    "label": "Prime Video",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "com.samsung.tv.aria-video",
+      "3201807016590"
+    ],
+    "names": [
+      "apple tv"
+    ],
+    "label": "Apple TV",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "zR96TMhFF7.Channel14"
+    ],
+    "names": [
+      "עכשיו 14"
+    ],
+    "label": "עכשיו 14",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "org.tizen.browser",
+      "3202010022079"
+    ],
+    "names": [
+      "browser"
+    ],
+    "label": "Browser",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "mQW7KpVv5g.FreeTV"
+    ],
+    "names": [
+      "freetv"
+    ],
+    "label": "FreeTV",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "com.samsung.tv.gallery"
+    ],
+    "names": [
+      "gallery"
+    ],
+    "label": "Gallery",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "WnHJ5hrafY.13"
+    ],
+    "names": [
+      "13+"
+    ],
+    "label": "13+",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "MAKOTvrpak.12plus"
+    ],
+    "names": [
+      "12+"
+    ],
+    "label": "12+",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "gz3rVzUIC7.IBOPlayer"
+    ],
+    "names": [
+      "iboplayer"
+    ],
+    "label": "IBOPlayer",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "O1oM4DEEIN.SmartIPTV"
+    ],
+    "names": [
+      "smart iptv"
+    ],
+    "label": "Smart IPTV",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "5Zpjbj5VZ7.TVCast"
+    ],
+    "names": [
+      "tv cast - screen mirroring"
+    ],
+    "label": "TV Cast - Screen Mirroring",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "t11i22v33i.TiviPlayer"
+    ],
+    "names": [
+      "iptv stream player"
+    ],
+    "label": "IPTV Stream Player",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "FDLMAplSUt.PlayWorks"
+    ],
+    "names": [
+      "free games by playworks"
+    ],
+    "label": "Free Games by PlayWorks",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "gowAotxT6M.Setiptv"
+    ],
+    "names": [
+      "set iptv"
+    ],
+    "label": "Set iptv",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "9Ur5IzDKqV.TizenYouTube",
+      "111299001912"
+    ],
+    "names": [
+      "youtube"
+    ],
+    "label": "YouTube",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "Kan11IPBC1.KanTV"
+    ],
+    "names": [
+      "כאן box"
+    ],
+    "label": "כאן BOX",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "rJeHak5zRg.Spotify"
+    ],
+    "names": [
+      "spotify - music and podcasts"
+    ],
+    "label": "Spotify - Music and Podcasts",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "pQcXqJ5Dp5.partnertv"
+    ],
+    "names": [
+      "partner tv+"
+    ],
+    "label": "Partner tv+",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "xNjDbgVJeT.stingtv"
+    ],
+    "names": [
+      "sting+"
+    ],
+    "label": "STING+",
+    "icon": null,
+    "color": "#335577"
+  },
+  {
+    "ids": [
+      "Di0N6xZMEA.disneyplus"
+    ],
+    "names": [
+      "disney+"
+    ],
+    "label": "Disney+",
+    "icon": null,
+    "color": "#335577"
+  }
+];
   var ID_SKIP = { com: 1, org: 1, net: 1, tizen: 1, samsung: 1, samsungtv: 1, www: 1, app: 1, apps: 1, tv: 1, mobi: 1, il: 1, co: 1, io: 1 };
 
   function pkgOf(id) { return String(id).split(".")[0]; }
 
   /* launch verification: exact id only */
   function knownById(id) {
-    id = String(id || "").toLowerCase();
+    id = String(id || "");
     if (!id) return null;
     for (var i = 0; i < KNOWN_APPS.length; i++) {
       if (KNOWN_APPS[i].ids.indexOf(id) >= 0) return KNOWN_APPS[i];
@@ -282,15 +491,17 @@
   function isLaunchAllowed(id) {
     if (!id) return false;
     var app = appById(id);
-    return !!(app && app.allowed);
+    return !!(app && app.allowed && knownById(id));
   }
 
   /* icon candidates, best first: the registry path, Samsung's Smart Hub
      icon store (store-id and package-id forms), then the monogram. */
+  var LOCAL_ICONS = {"9Ur5IzDKqV.TizenYouTube": "icons/app0.png", "org.tizen.netflix-app": "icons/app2.png", "com.samsung.tv.SmartThingsApp": "icons/app3.png", "org.tizen.primevideo": "icons/app4.png", "Di0N6xZMEA.disneyplus": "icons/app5.png", "com.samsung.tv.aria-video": "icons/app6.png", "org.tizen.browser": "icons/app8.png", "rJeHak5zRg.Spotify": "icons/app9.png", "xNjDbgVJeT.stingtv": "icons/app10.png", "mQW7KpVv5g.FreeTV": "icons/app11.png", "Kan11IPBC1.KanTV": "icons/app12.png", "MAKOTvrpak.12plus": "icons/app13.png", "WnHJ5hrafY.13": "icons/app14.png", "zR96TMhFF7.Channel14": "icons/app15.png"};
   function iconCandidates(a) {
     var out = [];
     function add(p) { if (p && out.indexOf(p) === -1) out.push(p); }
-    add(a.iconPath);
+    if (LOCAL_ICONS[a.id]) add(LOCAL_ICONS[a.id]);
+    if (a.iconPath && /^(?:file:\/\/)?\//.test(a.iconPath)) add(a.iconPath);
     var known = knownById(a.id) || knownByName(a.name);
     if (known && known.icon) add("/opt/share/webappservice/apps_icon/all/" + known.icon + "/304x304.png");
     var pkg = pkgOf(a.id);
@@ -341,13 +552,14 @@
         step += 1;
         if (step < paths.length) { img.src = fileUrl(paths[step]); return; }
         if (img.parentNode) tile.removeChild(img);
-        tile.appendChild(makeMonogram(app.name));
+        tile.insertBefore(makeMonogram(app.name), tile.querySelector(".tile-caption"));
       };
       img.src = fileUrl(paths[0]);
       tile.appendChild(img);
     } else {
-      tile.appendChild(makeMonogram(app.name));
+      tile.insertBefore(makeMonogram(app.name), tile.querySelector(".tile-caption"));
     }
+    var caption = document.createElement("span"); caption.className = "tile-caption"; caption.textContent = app.name; tile.appendChild(caption);
     return tile;
   }
 
@@ -437,9 +649,12 @@
     var kbd = $("kbd");
     kbd.innerHTML = "";
     KBD_ROWS.forEach(function (row) {
-      row.forEach(function (k) {
+      row.forEach(function (k, col) {
         var el = document.createElement("div");
         el.className = "key";
+        el.style.gridRow = String(KBD_ROWS.indexOf(row)+1);
+        el.style.gridColumn = String(col+1);
+        if (row === KBD_ROWS[KBD_ROWS.length-1]) el.style.gridColumn = String(col*2+1)+" / span 2";
         el.textContent = typeof k === "string" ? k : k.label;
         kbd.appendChild(el);
       });
@@ -491,6 +706,7 @@
     $("view-home").hidden = name !== "home";
     $("view-apps").hidden = name !== "apps";
     $("view-search").hidden = name !== "search";
+    $("view-sources").hidden = name !== "sources";
     renderBar();
     if (name === "home") { computeDock(); renderDock(false); }
     if (name === "apps") { renderGrid(); }
@@ -517,94 +733,32 @@
       var t = tiles[i];
       if (dir < 0 && t.offsetTop >= cur.offsetTop - 2) continue;
       if (dir > 0 && t.offsetTop <= cur.offsetTop + 2) continue;
-      var d = Math.abs(t.offsetLeft - cur.offsetLeft) + Math.abs(t.offsetTop - wantTop) * 0.001;
+      var d = Math.abs(t.offsetTop - cur.offsetTop) * 1000 + Math.abs(t.offsetLeft - cur.offsetLeft);
       if (best === -1 || d < bestDist) { best = i; bestDist = d; }
     }
     return best === -1 ? index : best;
   }
 
-  /* ---------- comeback machinery (Skylight-style, no root) ---------- */
-  function helperGet(path, done) {
-    if (!HAS_TIZEN) { done(null); return; }
-    var finished = false;
-    function finish(text) { if (!finished) { finished = true; done(text); } }
-    try {
-      var xhr = new XMLHttpRequest();
-      xhr.open("GET", HELPER_URL + path, true);
-      xhr.timeout = 1500;
-      xhr.onload = function () { finish(xhr.status === 200 ? xhr.responseText : null); };
-      xhr.onerror = xhr.ontimeout = xhr.onabort = function () { finish(null); };
-      xhr.send();
-    } catch (e) { finish(null); }
-  }
-
-  function tellHelper(data, onDone, onFailed) {
-    if (!HAS_TIZEN) { if (onFailed) onFailed(); return; }
-    var query = [];
-    for (var key in data) query.push(key + "=" + encodeURIComponent(String(data[key])));
-    helperGet(data.cmd + "?" + query.join("&"), function () {});
-    try {
-      var items = [];
-      for (var k in data) items.push(new tizen.ApplicationControlData(k, [String(data[k])]));
-      var control = new tizen.ApplicationControl(
-        "http://tizen.org/appcontrol/operation/service", null, null, null, items);
-      tizen.application.launchAppControl(control, HELPER_ID,
-        onDone || function () {}, onFailed || function () {});
-    } catch (e) { if (onFailed) onFailed(e); }
-  }
-
-  function shownIds() {
-    return apps.map(function (a) { return a.id; });
-  }
-
-  function askHelper(appId) {
-    tellHelper({ cmd: "watch", app: appId, shown: shownIds().join(",") });
-  }
-
-  /* מעקב מקומי: אם השירות לא זמין, העמוד עצמו בודק שהאפליקציה שנפתחה עדיין חיה */
-  var pageWatch = null;
-  function startPageWatch(appId) {
-    stopPageWatch();
-    if (!HAS_TIZEN || serviceOff()) return;
-    var stops = 0;
-    pageWatch = setInterval(function () {
-      helperGet("state?app=" + encodeURIComponent(appId), function () {});
-      try {
-        tizen.application.getAppsContext(function (contexts) {
-          if (serviceOff()) { stopPageWatch(); return; } /* turned off mid-watch */
-          var alive = contexts.some(function (c) { return c.appId === appId; });
-          if (alive) { stops = 0; return; }
-          if (++stops >= 2) {
-            stopPageWatch();
-            bringSelfBack("האפליקציה נסגרה");
-          }
-        }, function () {});
-      } catch (e) {}
-    }, 1000);
-  }
-  function stopPageWatch() {
-    if (pageWatch) { clearInterval(pageWatch); pageWatch = null; }
-  }
-
-  function bringSelfBack(reason) {
-    if (!HAS_TIZEN) return;
-    if (serviceOff()) return; /* service is off - never pull the home screen back */
-    try {
-      tizen.application.launch(APP_ID, function () {}, function () {});
-    } catch (e) {}
+  function stopPageWatch() {} // No background polling in this build.
+  function exitHome() {
+    groupReturn = false;
+    if (!HAS_TIZEN) { announce("תצוגה מקדימה בלבד"); return; }
+    try { tizen.application.getCurrentApplication().exit(); }
+    catch (e) { announce("לחץ על כפתור הבית המקורי בשלט"); }
   }
 
   /* פתיחת אפליקציה כחלק מהקבוצה שלנו, כדי שסגירה שלה תחזיר לכאן */
   function launchInGroup(id, onLaunched, onFailed) {
-    function plain() {
-      try { tizen.application.launch(id, onLaunched, onFailed); }
-      catch (e) { onFailed(); }
-    }
+    var settled = false;
+    setTimeout(function () { fail(); }, 7500);
+    function ok() { if (!settled) { settled = true; onLaunched(); } }
+    function fail() { if (!settled) { settled = true; groupReturn = false; onFailed(); } }
     try {
+      if (!groupReturn) { tizen.application.launch(id, ok, fail); return; }
       var control = new tizen.ApplicationControl(
         "http://tizen.org/appcontrol/operation/default", null, null, null, [], "GROUP");
-      tizen.application.launchAppControl(control, id, onLaunched, function () { plain(); });
-    } catch (e) { plain(); }
+      tizen.application.launchAppControl(control, id, ok, fail);
+    } catch (e) { fail(); }
   }
 
   /* חסימה ברמת הקוד: נפתחות רק אפליקציות מהרשימה הסגורה (KNOWN_APPS).
@@ -619,11 +773,12 @@
       announce(bidi(app ? app.name : id) + " - אפליקציה לא מאומתת. היא מוצגת, אבל לא נפתחת מכאן.");
       return;
     }
+    if (!claimAction()) return;
     launching = true;
-    rememberLaunched(id);
     launchInGroup(id, function () {
+      rememberLaunched(id);
       /* service off = no tracking and no auto comeback, not even the local one */
-      if (!serviceOff()) { askHelper(id); startPageWatch(id); }
+
       setTimeout(function () {
         if (!document.hidden) { launching = false; }
       }, 6000);
@@ -634,7 +789,83 @@
   }
 
   /* ---------- actions on bar items ---------- */
+  // Dedicated, fixed targets only. Never launch a discovered system app.
+  function openSystemShortcut(key) {
+    var id = key === "store" ? "com.samsung.tv.store" :
+             key === "settings" ? "com.samsung.tv.coba.setting" : null;
+    if (!id) return;
+    if (!HAS_TIZEN) { announce("תצוגה מקדימה בלבד"); return; }
+    var fallback = key === "store" ? "פתח את החנות דרך כפתור הבית בשלט" : "פתח את ההגדרות דרך השלט";
+    try {
+      if (!claimAction()) { announce("המתן מספר שניות ונסה שוב"); return; }
+      stopPageWatch();
+      launching = true;
+      announce("מנסה לפתוח את " + (key === "store" ? "החנות" : "הגדרות סמסונג"));
+      var done = false;
+      function finish(error) { if (done) return; done = true; launching = false; announce(error ? fallback + " (" + (error.name || "לא זמין") + ")" : "הבקשה נשלחה. אם לא נפתח מסך, השתמש בשלט המקורי."); }
+      setTimeout(function () { finish({name:"לא התקבל אישור"}); }, 7500);
+      tizen.application.launch(id, function () { finish(null); }, finish);
+    } catch (e) { launching = false; announce(fallback + " (" + (e.name || "שגיאה") + ")"); }
+  }
+
+  var hdmiSources = [], sourceIndex = 0, sourceEpoch = 0, sourceBusy = false;
+  function sourceStatus(text) { $("source-status").textContent = text; announce(text); }
+  function renderSources() {
+    var list = $("source-list"); list.innerHTML = "";
+    hdmiSources.forEach(function (src, i) {
+      var tile = specialTile("hdmi-" + i, "HDMI " + src.number);
+      tile.classList.toggle("focused", i === sourceIndex);
+      list.appendChild(tile);
+    });
+  }
+  function openSources() {
+    stopPageWatch(); showView("sources"); zone = "main"; renderBar();
+    hdmiSources = []; sourceIndex = 0; sourceBusy = false; renderSources();
+    var epoch = ++sourceEpoch;
+    if (!HAS_TIZEN) { sourceStatus("תצוגה מקדימה בלבד"); return; }
+    sourceStatus("מחפש כניסות HDMI");
+    function receive(items) {
+      if (epoch !== sourceEpoch || view !== "sources") return;
+      hdmiSources = (items || []).filter(function(src) { return src && src.type === "HDMI" && Number(src.number) > 0 && Number(src.number) % 1 === 0; }).sort(function(a,b){return a.number-b.number;});
+      renderSources(); sourceStatus(hdmiSources.length ? "בחר כניסת HDMI ולחץ אישור" : "לא נמצאו כניסות HDMI. השתמש בשלט המקורי.");
+    }
+    function fallback() {
+      if (epoch !== sourceEpoch || view !== "sources") return;
+      try { tizen.systeminfo.getPropertyValue("VIDEOSOURCE", function(info){receive((info.connected || []).concat(info.disconnected || []));}, function(e){sourceStatus("קריאת מקורות נכשלה: " + (e.name || "לא זמין"));}); }
+      catch(e){sourceStatus("מקורות אינם זמינים: " + (e.name || "שגיאה"));}
+    }
+    try { if (tizen.tvwindow && tizen.tvwindow.getAvailableSources) tizen.tvwindow.getAvailableSources(receive, fallback); else fallback(); } catch(e){fallback();}
+  }
+  var videoMode = false, videoAttempt = 0;
+  function closeVideo() {
+    ++videoAttempt; videoMode = false; sourceBusy = false;
+    document.body.classList.remove("video-mode"); document.documentElement.classList.remove("video-mode");
+    try { tizen.tvwindow.hide(function(){}, function(){}, "MAIN"); } catch(e) {}
+  }
+  function selectSource() {
+    if (!HAS_TIZEN || !serviceOff() || sourceBusy || !hdmiSources[sourceIndex]) return;
+    var src = hdmiSources[sourceIndex], epoch = sourceEpoch;
+    if (src.type !== "HDMI" || !claimAction()) return;
+    sourceBusy = true;
+    var attempt = ++videoAttempt;
+    function active() { return attempt === videoAttempt && epoch === sourceEpoch && view === "sources" && !document.hidden; }
+    function fail() { if (attempt !== videoAttempt) return; closeVideo(); sourceStatus("לא ניתן להציג HDMI. השתמש בשלט המקורי."); }
+    setTimeout(function(){ if (attempt === videoAttempt && sourceBusy) fail(); }, 7500);
+    try { tizen.tvwindow.setSource(src, function(){
+      if (!active()) return;
+      try { tizen.tvwindow.show(function(){
+        if (!active()) return;
+        sourceBusy = false; videoMode = true;
+        document.body.classList.add("video-mode"); document.documentElement.classList.add("video-mode");
+      }, fail, ["0px", "0px", "1920px", "1080px"], "MAIN", "BEHIND"); } catch(e){ fail(); }
+    }, fail, "MAIN"); } catch(e){ fail(); }
+  }
+
   function activateBar(item) {
+    if (item.key === "exit") { exitHome(); return; }
+    if (item.key === "sources") { openSources(); return; }
+    if (item.key === "refresh") { loadApps(); return; }
+    if (item.key === "store" || item.key === "settings") { openSystemShortcut(item.key); return; }
     if (item.key === "tab-home") { showView("home"); zone = "main"; announceDock(); }
     else if (item.key === "tab-apps") { showView("apps"); zone = "main"; announceGrid(); }
     else if (item.key === "search") { prevView = view; showView("search"); zone = "main"; searchZone = "kbd"; }
@@ -665,27 +896,15 @@
   }
   function specialLabel(id) {
     if (id === HIDDEN_TILE) return "אפליקציות מוסתרות";
-    return serviceOff() ? "שירות חזרה הביתה: כבוי" : "שירות חזרה הביתה: פעיל";
+    return groupReturn ? "חזרה ניסיונית: פעילה" : "חזרה ניסיונית: כבויה";
   }
   function gridSpecialId() {
     if (gridIndex < apps.length) return null;
     return gridExtras()[gridIndex - apps.length] || null;
   }
   function toggleService() {
-    var off = !serviceOff();
-    try {
-      if (off) localStorage.removeItem(SERVICE_KEY);
-      else localStorage.setItem(SERVICE_KEY, "on");
-    } catch (e) {}
-    if (off) {
-      stopPageWatch();
-      tellHelper({ cmd: "off" });
-      announce("שירות חזרה הביתה כבוי לגמרי. כשאפליקציה נסגרת, מסך הבית לא יחזור לבד. הקשה נוספת על האריח מדליקה אותו מחדש.");
-    } else {
-      tellHelper({ cmd: "on" });
-      tellHelper({ cmd: "guard", shown: shownIds().join(",") });
-      announce("שירות חזרה הביתה פעיל. כשאפליקציה נסגרת, מסך הבית חוזר.");
-    }
+    groupReturn = !groupReturn;
+    announce(groupReturn ? "חזרה ניסיונית באמצעות קבוצת אפליקציות, עד היציאה ממסך הבית" : "חזרה ניסיונית כבויה");
     renderGrid();
   }
 
@@ -743,7 +962,7 @@
   /* ---------- key handling ---------- */
   function onKeyDown(ev) {
     var k = ev.keyCode;
-    if (k === 13 && ev.repeat) { ev.preventDefault(); return; }
+    if (k === 13 && (ev.repeat || pressTimer)) { ev.preventDefault(); return; }
     if (k === 13) {
       longFired = false;
       pressTimer = setTimeout(function () {
@@ -773,9 +992,11 @@
   }
 
   function onShortPress() {
+    if (videoMode) return;
     if (longFired) { longFired = false; return; }
     if (moving) { finishMove(true); return; }
     if (zone === "bar") { activateBar(BAR_ITEMS[barIndex]); return; }
+    if (view === "sources") { selectSource(); return; }
     if (view === "home") {
       var id = dockIds[dockIndex];
       if (id === ALL_TILE) { showView("apps"); announceGrid(); }
@@ -788,6 +1009,7 @@
       if (searchZone === "kbd") {
         var keyDef = KBD_ROWS[kbdRow][kbdCol];
         if (typeof keyDef === "string") searchText += keyDef;
+        else if (keyDef.action === "language") { KBD_ROWS = KBD_ROWS === KBD_HE ? KBD_EN : KBD_HE; kbdRow = KBD_ROWS.length-1; kbdCol = 0; renderKbd(); }
         else if (keyDef.action === "backspace") searchText = searchText.slice(0, -1);
         else if (keyDef.action === "clear") searchText = "";
         else if (keyDef.insert) searchText += keyDef.insert;
@@ -800,8 +1022,17 @@
   }
 
   function handleKey(k, ev) {
+    if (videoMode) { if (k === 10009 || k === 27) { closeVideo(); ev.preventDefault(); } return; }
     var LEFT = 37, RIGHT = 39, UP = 38, DOWN = 40, BACK1 = 10009, BACK2 = 27;
 
+    if (view === "sources") {
+      if (k === BACK1 || k === BACK2) { ++sourceEpoch; showView("home"); zone = "bar"; renderBar(); }
+      else if (k === UP) { zone = "bar"; renderBar(); }
+      else if (k === DOWN) { zone = "main"; renderBar(); renderSources(); }
+      else if ((k === LEFT || k === RIGHT) && zone === "bar") { barIndex = moveInRow(BAR_ITEMS.length, barIndex, k === LEFT ? -1 : 1); paintBarFocus(); }
+      else if ((k === LEFT || k === RIGHT) && hdmiSources.length && !sourceBusy) { sourceIndex = moveInRow(hdmiSources.length, sourceIndex, k === LEFT ? -1 : 1); renderSources(); }
+      if ([LEFT, RIGHT, UP, DOWN, BACK1, BACK2].indexOf(k) !== -1) ev.preventDefault(); return;
+    }
     if (moving) {
       if (k === LEFT) moveTile(-1);
       else if (k === RIGHT) moveTile(1);
@@ -882,7 +1113,7 @@
     if (k === BACK1 || k === BACK2) {
       if (view === "search") { showView(prevView); announceDock(); }
       else if (view === "apps") { showView("home"); announceDock(); }
-      else announce("זהו מסך הבית שלך.");
+      else { exitHome(); }
       ev.preventDefault();
       return;
     }
@@ -890,15 +1121,12 @@
 
   /* ---------- visibility: Home button comeback ---------- */
   function onVisibility() {
-    if (document.hidden) {
-      if (!launching) tellHelper({ cmd: "away" });
-    } else {
+    if (videoMode || sourceBusy) closeVideo();
+    if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+    groupReturn = false;
+    if (!document.hidden) {
       launching = false;
-      stopPageWatch();
-      tellHelper({ cmd: "stop" });
-      if (!serviceOff()) tellHelper({ cmd: "guard", shown: shownIds().join(",") });
-      showView("home");
-      tickClock();
+      showView("home"); tickClock(); loadApps();
     }
   }
 
@@ -910,6 +1138,7 @@
   var SYSTEM_PREFIX = /^(com\.samsung\.|org\.tizen\.|com\.tizen\.|org\.samsung\.)/;
   function autoHidden(a) {
     if (a.allowed) return false;
+    if (HAS_TIZEN) return true;
     if (a.generic) return true;
     return SYSTEM_PREFIX.test(String(a.id || "").toLowerCase());
   }
@@ -929,6 +1158,7 @@
 
   function loadApps() {
     if (!HAS_TIZEN || !window.tizen.application.getAppsInfo) {
+      DEMO_APPS = KNOWN_APPS.map(function (a) { return {id:a.ids[0],name:a.label,allowed:true}; });
       DEMO_APPS.forEach(function (a) { installedIds[a.id] = true; });
       loadAppsInto(DEMO_APPS.slice());
       afterLoad();
@@ -937,6 +1167,7 @@
     try {
       window.tizen.application.getAppsInfo(function (list) {
         var raw = [];
+        installedIds = {};
         list.forEach(function (a) {
           if (a && a.id) {
             installedIds[a.id] = true;
@@ -946,15 +1177,15 @@
             }
           }
         });
-        if (!raw.length) raw = DEMO_APPS.slice();
+        
         loadAppsInto(raw);
         afterLoad();
       }, function () {
-        loadAppsInto(DEMO_APPS.slice());
+        loadAppsInto([]);
         afterLoad();
       });
     } catch (e) {
-      loadAppsInto(DEMO_APPS.slice());
+      loadAppsInto([]);
       afterLoad();
     }
   }
@@ -963,10 +1194,12 @@
     computeDock();
     renderBar();
     renderDock(true);
+    gridIndex = Math.max(0, Math.min(gridIndex, apps.length + gridExtras().length - 1));
+    if (view === "apps") renderGrid();
+    if (view === "search") renderSearch();
     renderKbd();
     announceDock();
-    if (serviceOff()) tellHelper({ cmd: "off" });
-    else { tellHelper({ cmd: "on" }); tellHelper({ cmd: "guard", shown: shownIds().join(",") }); }
+
   }
 
   /* ---------- boot ---------- */
