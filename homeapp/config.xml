@@ -1,33 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://instinct.local/home" version="2.0.6" viewmodes="maximized">
-  <!-- גישת רשת מצומצמת לשירותים המקומיים של הטלוויזיה בלבד: סטטוס (8001) וה-helper (8131) -->
-  <access origin="http://127.0.0.1:8001" subdomains="false"/>
-  <access origin="http://127.0.0.1:8131" subdomains="false"/>
-  <access origin="http://localhost:8001" subdomains="false"/>
-  <access origin="http://localhost:8131" subdomains="false"/>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://instinct.local/home" version="2.0.7" viewmodes="maximized">
+  
   <tizen:application id="InstHome01.Home" package="InstHome01" required_version="2.3"/>
   <content src="index.html"/>
   <feature name="http://tizen.org/feature/screen.size.all"/>
-  <feature name="http://tizen.org/feature/web.service"/>
   <icon src="icon.png"/>
   <name>מסך הבית שלי</name>
-  <!-- שירות הרקע שמחזיר את מסך הבית כשאפליקציה שנפתחה ממנו יורדת מהמסך -->
-  <!-- השירות רץ רק אחרי שהאפליקציה נפתחת; אין הפעלה אוטומטית באתחול -->
-  <tizen:service id="InstHome01.HomeWatch">
-    <tizen:content src="service/watch.js"/>
-    <tizen:name>HomeWatch</tizen:name>
-    <tizen:description>מחזיר את מסך הבית כשאפליקציה שנפתחה ממנו נסגרת.</tizen:description>
-  </tizen:service>
+  
+  
   <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
   <tizen:privilege name="http://tizen.org/privilege/application.info"/>
-  <tizen:privilege name="http://tizen.org/privilege/internet"/>
   <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+  <tizen:privilege name="http://tizen.org/privilege/tv.window"/>
+  <tizen:privilege name="http://tizen.org/privilege/systeminfo"/> <!-- לקריאת מקורות HDMI בנתיב הגיבוי -->
   <tizen:profile name="tv-samsung"/>
-  <!-- פתיחה של האפליקציה כשהיא כבר רצה מחזירה אותה למסך מיד, בלי טעינה מחדש -->
+  
   <tizen:app-control>
     <tizen:src name="index.html" reload="disable"/>
     <tizen:operation name="http://samsung.com/appcontrol/operation/eden_resume"/>
   </tizen:app-control>
-  <!-- background-support: הסקריפט ממשיך לרוץ כשאפליקציה אחרת על המסך -->
-  <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="enable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+  
+  <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
 </widget>
