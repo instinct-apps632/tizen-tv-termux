@@ -1,6 +1,9 @@
-/* מסך הבית שלי - מסך בית בסגנון Smart Hub של Tizen 9.
+/* מסך הבית שלי 2.2 - מסך בית בסגנון Smart Hub של Tizen 9.
  * שורת אפליקציות, מסך כל האפליקציות, חיפוש, וסרגל עליון.
- * חזרה באמצעות קבוצת אפליקציות בלבד, ללא שירות רקע או שינוי מערכת. */
+ * חזרה באמצעות קבוצת אפליקציות בלבד, ללא שירות רקע או שינוי מערכת.
+ * אבטחה: כל פתיחה של אפליקציה אחרת - כולל הגדרות וחנות - עוברת
+ * בנקודת בדיקה אחת (safeLaunch) מול רשימה סגורה של מזהים מדויקים.
+ * אין גישה לתפריט שירות, מצב מלון, מצב מפתחים או אפליקציות מערכת נסתרות. */
 (function () {
   "use strict";
 
@@ -13,6 +16,8 @@
     if (document.hidden || Date.now() < actionUntil) return false;
     actionUntil = Date.now() + 8000; return true;
   }
+  /* שחרור הנעילה כשפתיחה נכשלה, כדי שלא יצטרכו לחכות 8 שניות */
+  function releaseAction() { actionUntil = 0; }
 
   var RECENCY_KEY = "home.recency";
   var ORDER_KEY = "home.order";
@@ -102,9 +107,6 @@
     saveList(RECENCY_KEY, r.slice(0, 50));
   }
   function hiddenIds() { return loadList(HIDDEN_KEY); }
-  /* שירות הרקע כבוי כברירת מחדל; נדלק רק כשהוא מדליק אותו בעצמו מהאריח */
-  /* אין שירות רקע בגרסה זו. השם נשאר כדי שהקריאות הקיימות לא ישברו. */
-  function serviceOff() { return true; }
 
   /* ---------- clock, greeting ---------- */
   function pad(n) { return n < 10 ? "0" + n : "" + n; }
@@ -160,26 +162,23 @@
      On Tizen 9 (DU7100) getAppsInfo returns name:"App" for most Samsung
      store/system apps, so the real name is resolved from the app id:
      an exact-match curated table first, then a cleaned id segment. */
-  /* id provenance, stated honestly (updated for the 2.1.8 list):
-     VERIFIED against a public dump of a real Samsung Tizen TV
-     (arlogilbert/tizen-app-id) and the samsung-tizen-launcher catalog:
-     org.tizen.netflix-app, 9Ur5IzDKqV.TizenYouTube, org.tizen.primevideo,
-     org.tizen.browser, com.samsung.tv.aria-video, rJeHak5zRg.Spotify,
-     and the old store ids 3201907018807/111299001912/3201910019365/
-     3202010022079/3201807016590 (kept as aliases - his TV may use either form).
-     NOT publicly verified (probably from his own TV's app listing, unconfirmed):
+  /* id provenance, stated honestly (merged list):
+     VERIFIED against public real-TV id dumps (arlogilbert/tizen-app-id and the
+     samsung-tizen-launcher catalog): org.tizen.netflix-app, 9Ur5IzDKqV.TizenYouTube,
+     org.tizen.primevideo, org.tizen.browser, com.samsung.tv.aria-video,
+     rJeHak5zRg.Spotify, the old store-id forms 3201907018807/111299001912/
+     3201910019365/3202010022079/3201807016590 (kept as aliases - his TV may use
+     either form), and the two fixed system shortcuts below (Settings, store).
+     NOT publicly verified (probably from a listing of his own TV, unconfirmed):
      com.samsung.tv.SmartThingsApp, com.samsung.tv.gallery, Di0N6xZMEA.disneyplus
      and the Israeli/IPTV ids. An unverified id fails closed: launch returns an
-     error and the app announces it. Nothing here can open a system/diagnostic
-     app: only exact ids in this list are launchable, and the only two system
-     targets (Settings, store) are fixed reviewed constants in openSystemShortcut.
-     The only ids verified on his TV itself are our own (InstHome01.Home,
-     InstTstv01.HelloTv). More ids get added only from a real listing he sends. */
+     error and the app announces it. We never ran an id listing on his TV;
+     more ids get added only from a real listing he sends. */
   /* Closed allowlist - LAUNCH by exact verified id only, nothing else.
      The names lists are used ONLY to label tiles on screen; a matching name
-     never makes an app openable. An app whose id is not listed here stays
-     visible but cannot be opened from here - even if its name is identical
-     to an approved app. Adding an app = adding its reviewed exact id. */
+     never makes an app openable. An app whose id is not listed here cannot be
+     opened from here - even if its name is identical to an approved app -
+     and on the TV it is hidden entirely. */
   var KNOWN_APPS = [
   {
     "ids": [
@@ -467,11 +466,8 @@
     return null;
   }
 
-  /* Closed allowlist: an app may be OPENED only when it matches the curated
-     map of verified ordinary apps (KNOWN_APPS). Everything else - hidden
-     Samsung system entries, store apps the TV calls "App", and apps the TV
-     names but nobody reviewed - stays visible but does not open. Adding an
-     app = adding one reviewed line to KNOWN_APPS. */
+  /* Closed allowlist: an app may be OPENED only when its exact id is in
+     KNOWN_APPS. Adding an app = adding one reviewed line to KNOWN_APPS. */
   function resolveName(a) {
     var byId = knownById(a.id);
     if (byId) return { name: byId.label, generic: false, allowed: true };
@@ -485,11 +481,24 @@
     return { name: "אפליקציה " + (digits ? digits.slice(-4) : pkgOf(a.id)), generic: true, allowed: false };
   }
 
+  /* Fixed system screens that the bar buttons may open - and nothing else.
+     These are Samsung's ordinary Settings and Store apps, the same screens the
+     remote's own buttons open. No service menu, hotel mode or test screens. */
+  var SYSTEM_SHORTCUTS = {
+    settings: "com.samsung.tv.coba.setting",
+    store: "com.samsung.tv.store"
+  };
+  function isSystemShortcutId(id) {
+    for (var k in SYSTEM_SHORTCUTS) if (SYSTEM_SHORTCUTS[k] === id) return true;
+    return false;
+  }
+
   /* The single launch checkpoint. EVERY path that starts another app goes
-     through here. Only an app whose exact id is in the closed allowlist
-     launches; there are no shortcut exceptions. */
+     through here: an exact id from the closed allowlist, or one of the two
+     fixed system shortcuts above. Nothing else. */
   function isLaunchAllowed(id) {
-    if (!id) return false;
+    if (!id || typeof id !== "string") return false;
+    if (isSystemShortcutId(id)) return true;
     var app = appById(id);
     return !!(app && app.allowed && knownById(id));
   }
@@ -625,7 +634,6 @@
   function renderGrid() {
     var grid = $("grid");
     grid.innerHTML = "";
-    var hidden = hiddenIds();
     apps.forEach(function (app, i) {
       grid.appendChild(buildTile(app, i < 12, i));
     });
@@ -739,7 +747,6 @@
     return best === -1 ? index : best;
   }
 
-  function stopPageWatch() {} // No background polling in this build.
   function exitHome() {
     groupReturn = false;
     if (!HAS_TIZEN) { announce("תצוגה מקדימה בלבד"); return; }
@@ -748,64 +755,70 @@
   }
 
   /* פתיחת אפליקציה כחלק מהקבוצה שלנו, כדי שסגירה שלה תחזיר לכאן */
-  function launchInGroup(id, onLaunched, onFailed) {
+  function launchInGroup(id, useGroup, onLaunched, onFailed) {
     var settled = false;
     setTimeout(function () { fail(); }, 7500);
     function ok() { if (!settled) { settled = true; onLaunched(); } }
-    function fail() { if (!settled) { settled = true; groupReturn = false; onFailed(); } }
+    function fail(err) { if (!settled) { settled = true; groupReturn = false; onFailed(err); } }
     try {
-      if (!groupReturn) { tizen.application.launch(id, ok, fail); return; }
+      if (!useGroup) { tizen.application.launch(id, ok, fail); return; }
       var control = new tizen.ApplicationControl(
         "http://tizen.org/appcontrol/operation/default", null, null, null, [], "GROUP");
       tizen.application.launchAppControl(control, id, ok, fail);
-    } catch (e) { fail(); }
+    } catch (e) { fail(e); }
   }
 
-  /* חסימה ברמת הקוד: נפתחות רק אפליקציות מהרשימה הסגורה (KNOWN_APPS).
-     אין דרך עקיפה - לא מהאריח, לא מהחיפוש, לא מכפתור אחר. */
+  /* נקודת הבדיקה היחידה לפתיחת כל אפליקציה אחרת.
+     onFailed מקבל את השגיאה (אם יש). */
+  function safeLaunch(id, useGroup, onLaunched, onFailed) {
+    if (!isLaunchAllowed(id)) { onFailed({ name: "חסום" }); return false; }
+    if (!claimAction()) { onFailed({ name: "busy" }); return false; }
+    launching = true;
+    launchInGroup(id, useGroup, function () {
+      setTimeout(function () { if (!document.hidden) launching = false; }, 6000);
+      onLaunched();
+    }, function (err) {
+      launching = false;
+      releaseAction();
+      onFailed(err);
+    });
+    return true;
+  }
+
+  /* פתיחת אפליקציה מהשורה, מהרשת או מהחיפוש */
   function openApp(id) {
     var app = appById(id);
-    if (!HAS_TIZEN) {
-      announce(bidi(app ? app.name : id) + " - תצוגה מקדימה בלבד");
-      return;
-    }
+    var name = bidi(app ? app.name : id);
+    if (!HAS_TIZEN) { announce(name + " - תצוגה מקדימה בלבד"); return; }
     if (!isLaunchAllowed(id)) {
-      announce(bidi(app ? app.name : id) + " - אפליקציה לא מאומתת. היא מוצגת, אבל לא נפתחת מכאן.");
+      announce(name + " - אפליקציה לא מאומתת, לא נפתחת מכאן.");
       return;
     }
-    if (!claimAction()) return;
-    launching = true;
-    launchInGroup(id, function () {
+    safeLaunch(id, groupReturn, function () {
       rememberLaunched(id);
-      /* service off = no tracking and no auto comeback, not even the local one */
-
-      setTimeout(function () {
-        if (!document.hidden) { launching = false; }
-      }, 6000);
-    }, function () {
-      launching = false;
-      announce("לא הצלחתי לפתוח את " + bidi(app ? app.name : id));
+    }, function (err) {
+      if (err && err.name === "busy") { announce("רגע, אפליקציה כבר נפתחת"); return; }
+      announce("לא הצלחתי לפתוח את " + name);
     });
   }
 
   /* ---------- actions on bar items ---------- */
-  // Dedicated, fixed targets only. Never launch a discovered system app.
+  /* הגדרות וחנות: רק המסכים הרגילים של סמסונג, דרך אותה נקודת בדיקה.
+     נפתחים בקבוצה שלנו, כך שסגירה/חזרה מחזירה למסך הבית שלך. */
   function openSystemShortcut(key) {
-    var id = key === "store" ? "com.samsung.tv.store" :
-             key === "settings" ? "com.samsung.tv.coba.setting" : null;
+    var id = SYSTEM_SHORTCUTS[key];
     if (!id) return;
     if (!HAS_TIZEN) { announce("תצוגה מקדימה בלבד"); return; }
-    var fallback = key === "store" ? "פתח את החנות דרך כפתור הבית בשלט" : "פתח את ההגדרות דרך השלט";
-    try {
-      if (!claimAction()) { announce("המתן מספר שניות ונסה שוב"); return; }
-      stopPageWatch();
-      launching = true;
-      announce("מנסה לפתוח את " + (key === "store" ? "החנות" : "הגדרות סמסונג"));
-      var done = false;
-      function finish(error) { if (done) return; done = true; launching = false; announce(error ? fallback + " (" + (error.name || "לא זמין") + ")" : "הבקשה נשלחה. אם לא נפתח מסך, השתמש בשלט המקורי."); }
-      setTimeout(function () { finish({name:"לא התקבל אישור"}); }, 7500);
-      tizen.application.launch(id, function () { finish(null); }, finish);
-    } catch (e) { launching = false; announce(fallback + " (" + (e.name || "שגיאה") + ")"); }
+    var label = key === "store" ? "החנות" : "ההגדרות";
+    var fallback = key === "store" ? "פתח את החנות דרך כפתור הבית בשלט" : "פתח את ההגדרות דרך כפתור ההגדרות בשלט";
+    announce("פותח את " + label);
+    safeLaunch(id, true, function () {}, function (err) {
+      if (err && err.name === "busy") { announce("רגע, אפליקציה כבר נפתחת"); return; }
+      /* אם פתיחה בקבוצה לא נתמכת - ניסיון אחד רגיל, לאותו מזהה קבוע בלבד */
+      safeLaunch(id, false, function () {}, function (err2) {
+        announce(fallback + (err2 && err2.name ? " (" + err2.name + ")" : ""));
+      });
+    });
   }
 
   var hdmiSources = [], sourceIndex = 0, sourceEpoch = 0, sourceBusy = false;
@@ -819,7 +832,7 @@
     });
   }
   function openSources() {
-    stopPageWatch(); showView("sources"); zone = "main"; renderBar();
+    showView("sources"); zone = "main"; renderBar();
     hdmiSources = []; sourceIndex = 0; sourceBusy = false; renderSources();
     var epoch = ++sourceEpoch;
     if (!HAS_TIZEN) { sourceStatus("תצוגה מקדימה בלבד"); return; }
@@ -843,13 +856,13 @@
     try { tizen.tvwindow.hide(function(){}, function(){}, "MAIN"); } catch(e) {}
   }
   function selectSource() {
-    if (!HAS_TIZEN || !serviceOff() || sourceBusy || !hdmiSources[sourceIndex]) return;
+    if (!HAS_TIZEN || sourceBusy || !hdmiSources[sourceIndex]) return;
     var src = hdmiSources[sourceIndex], epoch = sourceEpoch;
     if (src.type !== "HDMI" || !claimAction()) return;
     sourceBusy = true;
     var attempt = ++videoAttempt;
     function active() { return attempt === videoAttempt && epoch === sourceEpoch && view === "sources" && !document.hidden; }
-    function fail() { if (attempt !== videoAttempt) return; closeVideo(); sourceStatus("לא ניתן להציג HDMI. השתמש בשלט המקורי."); }
+    function fail() { if (attempt !== videoAttempt) return; releaseAction(); closeVideo(); sourceStatus("לא ניתן להציג HDMI. השתמש בשלט המקורי."); }
     setTimeout(function(){ if (attempt === videoAttempt && sourceBusy) fail(); }, 7500);
     try { tizen.tvwindow.setSource(src, function(){
       if (!active()) return;
@@ -1089,7 +1102,7 @@
         dockIndex = moveInRow(dockIds.length, dockIndex, delta);
         paintDockFocus(); announceDock();
       } else if (view === "apps") {
-        var total = apps.length + (hiddenIds().length ? 1 : 0);
+        var total = apps.length + gridExtras().length;
         gridIndex = moveInRow(total, gridIndex, delta);
         paintGridFocus(); announceGrid();
       } else if (view === "search") {
@@ -1131,10 +1144,9 @@
   }
 
   /* ---------- load ---------- */
-  /* Unapproved system apps are fully hidden (not shown at all):
-     anything with no real name, and anything with a system prefix that
-     was not verified. A third-party app with a real name stays visible
-     but blocked from opening. */
+  /* On the TV, every app that is not in the closed allowlist is hidden
+     completely - it is neither shown nor opened. (In the desktop preview,
+     named third-party apps are shown so the layout can be checked.) */
   var SYSTEM_PREFIX = /^(com\.samsung\.|org\.tizen\.|com\.tizen\.|org\.samsung\.)/;
   function autoHidden(a) {
     if (a.allowed) return false;
