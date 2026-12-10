@@ -9,10 +9,12 @@ const src = fs.readFileSync(__dirname + '/../homeapp/js/app.js', 'utf8');
 // resolver block (KNOWN_APPS .. just before makeMonogram): exact-id table,
 // knownById/knownByName, resolveName, isLaunchAllowed
 const block = src.slice(src.indexOf('var KNOWN_APPS'), src.indexOf('function makeMonogram'));
-// openApp function source
+// openApp function source, plus the real safeLaunch checkpoint it calls
 const oaStart = src.indexOf('function openApp(id)');
 const oaEnd = src.indexOf('/* ---------- actions on bar items ---------- */');
 const openAppSrc = src.slice(oaStart, oaEnd);
+const slStart = src.indexOf('function safeLaunch(');
+const safeLaunchSrc = src.slice(slStart, src.indexOf('\n  }', slStart) + 5);
 
 let launched = [];
 let announced = [];
@@ -25,10 +27,13 @@ const sandbox = `
   function appById(id){ return __apps[id] || null; }
   function rememberLaunched(){}
   function claimAction(){ return true; }
+  function releaseAction(){}
   function askHelper(){}
   function startPageWatch(){}
-  function launchInGroup(id){ __launched.push(id); }
+  var groupReturn = false;
+  function launchInGroup(id, useGroup, onLaunched){ __launched.push(id); onLaunched(); }
   ${block}
+  ${safeLaunchSrc}
   ${openAppSrc}
   Object.keys(__apps).forEach(function (id) { openApp(id); });
 `;
